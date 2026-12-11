@@ -14,6 +14,8 @@ export interface PlatformResult {
   contact: PlatformContact;
   top: number;
   impact: number;
+  /** Plataforma de apoio (id), ou 0. */
+  platformId: number;
 }
 
 /**
@@ -24,13 +26,15 @@ export interface PlatformResult {
  * As plataformas estão ordenadas por x0.
  */
 export class CollisionSystem {
-  private readonly result: PlatformResult = { contact: 'none', top: 0, impact: 0 };
+  private readonly result: PlatformResult = { contact: 'none', top: 0, impact: 0, platformId: 0 };
 
   resolvePlatforms(p: PlayerState, platforms: readonly Platform[]): PlatformResult {
     const r = this.result;
     r.contact = 'none';
     r.top = 0;
     r.impact = 0;
+    r.platformId = 0;
+    let supportId = 0;
     const half = PLAYER.width / 2;
     const x0 = p.x - half;
     const x1 = p.x + half;
@@ -50,11 +54,11 @@ export class CollisionSystem {
       }
       if (p.prevY >= pl.top - eps && p.vy <= 0) {
         // Atravessou o topo neste passo → aterra
-        if (pl.top > supportTop) supportTop = pl.top;
+        if (pl.top > supportTop) { supportTop = pl.top; supportId = pl.id; }
         continue;
       }
       if (pl.top - p.y <= PLAYER.stepTolerance && p.vy <= 0) {
-        if (pl.top > supportTop) supportTop = pl.top;
+        if (pl.top > supportTop) { supportTop = pl.top; supportId = pl.id; }
         continue;
       }
       wall = true;
@@ -71,7 +75,7 @@ export class CollisionSystem {
         const pl = platforms[i];
         if (pl.x0 >= x1) break;
         if (pl.x1 <= x0) continue;
-        if (Math.abs(p.y - pl.top) < 1e-4 && pl.top > supportTop) supportTop = pl.top;
+        if (Math.abs(p.y - pl.top) < 1e-4 && pl.top > supportTop) { supportTop = pl.top; supportId = pl.id; }
       }
     }
 
@@ -79,6 +83,7 @@ export class CollisionSystem {
       r.contact = p.grounded ? 'ground' : 'land';
       r.top = supportTop;
       r.impact = -p.vy;
+      r.platformId = supportId;
     }
     return r;
   }

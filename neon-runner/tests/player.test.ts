@@ -6,7 +6,8 @@ import { PlayerController, createPlayer } from '../src/game/PlayerController';
 import { emptyInput, type GameEvents, type InputFrame, type Platform, type PlayerState } from '../src/game/types';
 
 const dt = SIM.dt;
-const floor: Platform[] = [{ x0: -100, x1: 10000, top: 0, id: 1 }];
+const plat = (x0: number, x1: number, top: number, id = 1): Platform => ({ x0, x1, top, id, kind: 'solid', baseTop: top, triggerAt: -1 });
+const floor: Platform[] = [plat(-100, 10000, 0)];
 
 let bus: EventBus<GameEvents>;
 let ctrl: PlayerController;
@@ -73,7 +74,7 @@ describe('PlayerController', () => {
   });
 
   it('coyote time: ainda salta logo depois de sair da plataforma', () => {
-    const edge: Platform[] = [{ x0: -100, x1: 1, top: 0, id: 1 }];
+    const edge: Platform[] = [plat(-100, 1, 0)];
     // Avança até sair da borda
     for (let i = 0; i < 200 && p.grounded; i++) step({}, 1, edge);
     expect(p.grounded).toBe(false);
@@ -84,7 +85,7 @@ describe('PlayerController', () => {
   });
 
   it('sem coyote time, um salto tardio usa o salto duplo', () => {
-    const edge: Platform[] = [{ x0: -100, x1: 1, top: 0, id: 1 }];
+    const edge: Platform[] = [plat(-100, 1, 0)];
     for (let i = 0; i < 200 && p.grounded; i++) step({}, 1, edge);
     step({}, Math.ceil(PLAYER.coyoteTime / dt) + 2, edge);
     step({ jumpPressed: true, jumpHeld: true }, 1, edge);

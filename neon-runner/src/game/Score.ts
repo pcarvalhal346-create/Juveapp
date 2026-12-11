@@ -7,6 +7,7 @@ export class Score {
   drones = 0;
   creditPoints = 0;
   combo = 0;
+  maxCombo = 0;
   private comboTimer = 0;
 
   reset(): void {
@@ -15,6 +16,7 @@ export class Score {
     this.drones = 0;
     this.creditPoints = 0;
     this.combo = 0;
+    this.maxCombo = 0;
     this.comboTimer = 0;
   }
 
@@ -34,10 +36,11 @@ export class Score {
   }
 
   /** Regista um crédito e devolve os pontos ganhos. */
-  addCredit(): number {
+  addCredit(bonus = 1): number {
     this.combo++;
     this.comboTimer = SCORE.comboTimeout;
-    const pts = SCORE.perCredit * this.multiplier;
+    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+    const pts = SCORE.perCredit * this.multiplier * bonus;
     this.credits++;
     this.creditPoints += pts;
     return pts;

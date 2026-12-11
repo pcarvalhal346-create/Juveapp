@@ -70,6 +70,43 @@ export const WORLD = {
   maxPlatforms: 48,
   maxHazards: 48,
   maxCredits: 160,
+  maxPowerUps: 8,
+  maxWalls: 8,
+} as const;
+
+export const POWERUP = {
+  radius: 0.65,
+  magnetTime: 8,
+  magnetRadius: 5,
+  magnetSpeed: 28,
+  doubleTime: 10,
+  /** Invulnerabilidade depois de o escudo absorver um golpe. */
+  shieldGrace: 1.0,
+  /** Probabilidade de um power-up num trecho de corrida livre. */
+  chanceStart: 0.1,
+  chanceEnd: 0.2,
+} as const;
+
+/** Wall-run: painéis holográficos sobre precipícios largos onde se pode deslizar pela parede. */
+export const WALLRUN = {
+  /** Banda vertical (pés do jogador, relativa ao topo de onde se salta). */
+  bandBottom: 0.2,
+  bandTop: 3.6,
+  /** Velocidade máxima de descida enquanto corre na parede. */
+  sink: 0.8,
+  gravityScale: 0.15,
+} as const;
+
+/** Plataformas que desabam pouco depois de serem pisadas. */
+export const CRUMBLE = {
+  delay: 0.35,
+  gravity: 24,
+} as const;
+
+/** Drones-patrulha: sobem e descem com grande amplitude. */
+export const PATROL = {
+  amplitude: 2.0,
+  frequency: 2.4,
 } as const;
 
 export const HAZARD = {

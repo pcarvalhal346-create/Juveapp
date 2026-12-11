@@ -27,6 +27,8 @@ export function createPlayer(x = 0, y = 0): PlayerState {
     alive: true,
     deathReason: null,
     airTime: 0,
+    wallRunning: false,
+    groundId: 0,
   };
 }
 

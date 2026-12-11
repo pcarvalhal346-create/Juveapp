@@ -71,6 +71,13 @@ describe('WorldGenerator — garantias de percurso', () => {
       expect(all.length).toBeGreaterThan(40);
 
       for (const rec of sim.generator.log) {
+        if (rec.pattern === 'wallRun') {
+          // Precipício largo: o painel cobre-o e o que sobra cabe num salto simples
+          const range = simulateJump(rec.speed, 0, false).range;
+          expect(rec.wall).toBeDefined();
+          expect(rec.gap! - rec.wall!).toBeLessThanOrEqual(range * WORLD.gapSafetySingle);
+          continue;
+        }
         if (rec.gap !== undefined && rec.gap > 0) {
           const range = simulateJump(rec.speed, rec.dh ?? 0, !!rec.double).range;
           const safety = rec.double ? WORLD.gapSafetyDouble : WORLD.gapSafetySingle;

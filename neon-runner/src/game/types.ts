@@ -47,12 +47,42 @@ export interface PlayerState {
   alive: boolean;
   deathReason: DeathReason | null;
   airTime: number;
+  /** A correr numa parede (wall-run). */
+  wallRunning: boolean;
+  /** Plataforma onde está apoiado (id), ou 0. */
+  groundId: number;
 }
+
+export type PlatformKind = 'solid' | 'crumble';
 
 export interface Platform {
   x0: number;
   x1: number;
   top: number;
+  id: number;
+  kind: PlatformKind;
+  /** Topo original (as plataformas que desabam descem a partir daqui). */
+  baseTop: number;
+  /** Momento (tempo de simulação) em que foi pisada; -1 se nunca. */
+  triggerAt: number;
+}
+
+/** Painel de wall-run: zona [x0, x1] × [y0, y1] (pés do jogador). */
+export interface WallZone {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  id: number;
+}
+
+export type PowerUpKind = 'magnet' | 'shield' | 'double';
+
+export interface PowerUp {
+  kind: PowerUpKind;
+  x: number;
+  y: number;
+  taken: boolean;
   id: number;
 }
 
@@ -69,6 +99,8 @@ export interface Hazard {
   /** Base atual (drones oscilam). */
   curY: number;
   phase: number;
+  /** Drones-patrulha: amplitude do movimento vertical (0 = só oscila). */
+  amp: number;
   alive: boolean;
   id: number;
 }
@@ -92,4 +124,8 @@ export interface GameEvents extends Record<string, unknown> {
   droneDestroyed: { x: number; y: number };
   death: { x: number; y: number; reason: DeathReason };
   milestone: { distance: number };
+  powerUp: { x: number; y: number; kind: PowerUpKind };
+  shieldBreak: { x: number; y: number };
+  wallRun: { x: number; y: number };
+  crumble: { x: number; y: number };
 }

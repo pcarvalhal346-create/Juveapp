@@ -34,8 +34,14 @@ const isJuveName = (n = '') => /juventus/i.test(n);
 const initials = (n = '') => n.replace(/[^\p{L} ]/gu, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const shortName = (n = '') => n.replace(/^(AC|AS|SS|SSC|US|FC|ACF|Hellas)\s+/i, '').replace(/\s+(FC|Calcio|1907|1913|1919)$/i, '');
 
+// Emblema da Juventus vindo da API (igual às restantes equipas); riscas se não houver ligação.
+let juveBadge = null;
+try { juveBadge = JSON.parse(localStorage.getItem('c:badge:' + api.TEAM_ID))?.data || null; } catch { /* */ }
+api.getTeamBadge().then((b) => { if (b && b !== juveBadge) { juveBadge = b; if (!location.hash.includes('ao-vivo')) router(); } }).catch(() => {});
+
 function badge(name, url, cls = '') {
-  if (isJuveName(name)) return `<span class="badge juve ${cls}" aria-hidden="true"></span>`;
+  if (isJuveName(name)) url = url || juveBadge;
+  if (isJuveName(name) && !url) return `<span class="badge juve ${cls}" aria-hidden="true"></span>`;
   if (url) return `<img class="badge ${cls}" src="${esc(url)}/tiny" alt="" loading="lazy" onerror="this.onerror=null;this.src='${esc(url)}'">`;
   return `<span class="badge ${cls}">${esc(initials(name))}</span>`;
 }

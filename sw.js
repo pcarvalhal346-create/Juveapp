@@ -1,5 +1,5 @@
 // Service worker: app shell em cache para funcionar offline.
-const CACHE = 'bianconeri-v1';
+const CACHE = 'bianconeri-v2';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/api.js', 'js/live.js', 'js/data.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

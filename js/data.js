@@ -81,8 +81,12 @@ export const QUIZ = [
 ];
 
 export const NEWS_FEEDS = {
-  pt: { label: 'Português', q: 'Juventus', hl: 'pt-PT', gl: 'PT', ceid: 'PT:pt-150' },
-  it: { label: 'Italiano', q: 'Juventus', hl: 'it', gl: 'IT', ceid: 'IT:it' },
-  en: { label: 'English', q: 'Juventus FC', hl: 'en-GB', gl: 'GB', ceid: 'GB:en' },
-  br: { label: 'Brasil', q: 'Juventus', hl: 'pt-BR', gl: 'BR', ceid: 'BR:pt-419' },
+  pt: { label: 'Portugal', sources: [{ type: 'gnews', q: 'Juventus', hl: 'pt-PT', gl: 'PT', ceid: 'PT:pt-150' }] },
+  it: { label: 'Itália', sources: [
+    { type: 'rss', url: 'https://www.juventusnews24.com/feed/', name: 'Juventus News 24' },
+    { type: 'rss', url: 'https://www.tuttojuve.com/rss/', name: 'TuttoJuve' },
+    { type: 'gnews', q: 'Juventus', hl: 'it', gl: 'IT', ceid: 'IT:it' },
+  ] },
+  en: { label: 'Internacional', sources: [{ type: 'gnews', q: 'Juventus FC', hl: 'en-GB', gl: 'GB', ceid: 'GB:en' }] },
+  br: { label: 'Brasil', sources: [{ type: 'gnews', q: 'Juventus', hl: 'pt-BR', gl: 'BR', ceid: 'BR:pt-419' }] },
 };

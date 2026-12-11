@@ -29,7 +29,10 @@ python3 -m http.server 8080
 ```
 
 ## Publicar e instalar no telemóvel
-Qualquer alojamento estático serve (GitHub Pages, Netlify, Cloudflare Pages, Vercel) — basta enviar a pasta.
+Publicada automaticamente no GitHub Pages a partir do ramo `gh-pages`:
+https://pcarvalhal346-create.github.io/juveapp/
+
+Também serve qualquer outro alojamento estático serve (GitHub Pages, Netlify, Cloudflare Pages, Vercel) — basta enviar a pasta.
 Depois, no telemóvel:
 - **iPhone (Safari):** Partilhar → *Adicionar ao ecrã principal*
 - **Android (Chrome):** menu ⋮ → *Instalar app*

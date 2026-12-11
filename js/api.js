@@ -159,8 +159,11 @@ export async function getSquad(force = false) {
   return cached('squad', 24 * 3600e3, async () => {
     const j = await fetchJSON(`${TSDB}/lookup_all_players.php?id=${TEAM_ID}`);
     const list = (j.player || []).map((p) => ({
-      name: p.strPlayer, pos: POS_PT(p.strPosition), num: p.strNumber || '',
+      id: p.idPlayer, name: p.strPlayer, pos: POS_PT(p.strPosition), posEn: p.strPosition || '', num: p.strNumber || '',
       nat: p.strNationality || '', img: p.strCutout || p.strThumb || p.strRender || null,
+      photo: p.strThumb || p.strCutout || null, born: p.dateBorn || '', birthPlace: p.strBirthLocation || '',
+      height: p.strHeight || '', weight: p.strWeight || '', foot: p.strSide || '',
+      desc: (p.strDescriptionPT || p.strDescriptionEN || '').slice(0, 1800),
     })).filter((p) => p.pos !== 'Staff' && p.pos !== 'Outro');
     if (list.length < 8) throw new Error('lista incompleta');
     return list;
@@ -168,8 +171,7 @@ export async function getSquad(force = false) {
 }
 
 // ---------- notícias ----------
-function googleNewsUrl(lang) {
-  const f = NEWS_FEEDS[lang] || NEWS_FEEDS.pt;
+function googleNewsUrl(f) {
   return `https://news.google.com/rss/search?q=${encodeURIComponent(f.q)}&hl=${f.hl}&gl=${f.gl}&ceid=${encodeURIComponent(f.ceid)}`;
 }
 
@@ -179,20 +181,34 @@ function splitSource(title, fallback) {
   return { title, source: fallback || '' };
 }
 
-function stripHtml(s = '') {
-  const d = document.createElement('div'); d.innerHTML = s; return (d.textContent || '').trim();
+function htmlText(s = '') {
+  const d = new DOMParser().parseFromString(s, 'text/html');
+  return (d.body.textContent || '').replace(/\s+/g, ' ').trim();
 }
+function firstImg(s = '') {
+  const m = /<img[^>]+src=["']([^"']+)["']/i.exec(s);
+  return m ? m[1] : null;
+}
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
-async function viaRss2Json(rss) {
+async function viaRss2Json(rss, sourceName) {
   const j = await fetchJSON(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rss)}`);
   if (j.status !== 'ok') throw new Error('rss2json');
+  const feedTitle = sourceName || (j.feed && j.feed.title) || '';
   return j.items.map((it) => {
-    const { title, source } = splitSource(it.title, it.author);
-    return { title, source, link: it.link, date: it.pubDate ? new Date(it.pubDate.replace(' ', 'T') + 'Z').toISOString() : null, img: it.thumbnail || (it.enclosure && it.enclosure.link) || null };
+    const { title, source } = splitSource(htmlText(it.title), sourceName || feedTitle);
+    const img = it.thumbnail || (it.enclosure && (it.enclosure.link || it.enclosure.url)) || firstImg(it.content) || firstImg(it.description);
+    let excerpt = htmlText(it.description || it.content || '');
+    if (excerpt.startsWith(title.slice(0, 30))) excerpt = '';
+    return {
+      title, source: source || hostOf(it.link), link: it.link,
+      date: it.pubDate ? new Date(it.pubDate.replace(' ', 'T') + 'Z').toISOString() : null,
+      img: img && /^https?:/.test(img) ? img : null, excerpt: excerpt.slice(0, 600),
+    };
   });
 }
 
-async function viaAllOrigins(rss) {
+async function viaAllOrigins(rss, sourceName) {
   const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 12000);
   const r = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(rss)}`, { signal: ctrl.signal });
   if (!r.ok) throw new Error('allorigins');
@@ -201,17 +217,56 @@ async function viaAllOrigins(rss) {
   if (!items.length) throw new Error('rss vazio');
   return items.map((it) => {
     const t = it.querySelector('title')?.textContent || '';
-    const { title, source } = splitSource(t, it.querySelector('source')?.textContent);
+    const { title, source } = splitSource(htmlText(t), it.querySelector('source')?.textContent || sourceName);
     const pd = it.querySelector('pubDate')?.textContent;
-    return { title: stripHtml(title), source, link: it.querySelector('link')?.textContent, date: pd ? new Date(pd).toISOString() : null, img: null };
+    const desc = it.querySelector('description')?.textContent || '';
+    const media = it.getElementsByTagName('media:content')[0] || it.getElementsByTagName('media:thumbnail')[0] || it.querySelector('enclosure');
+    const link = it.querySelector('link')?.textContent;
+    let excerpt = htmlText(desc); if (excerpt.startsWith(title.slice(0, 30))) excerpt = '';
+    return { title, source: source || hostOf(link), link, date: pd ? new Date(pd).toISOString() : null, img: (media && (media.getAttribute('url'))) || firstImg(desc), excerpt: excerpt.slice(0, 600) };
   });
 }
 
+async function readFeed(src) {
+  const url = src.type === 'gnews' ? googleNewsUrl(src) : src.url;
+  try { return await viaRss2Json(url, src.name); } catch { return viaAllOrigins(url, src.name); }
+}
+
 export async function getNews(lang = 'pt', force = false) {
-  return cached('news:' + lang, 15 * 60e3, async () => {
-    const rss = googleNewsUrl(lang);
+  const feed = NEWS_FEEDS[lang] || NEWS_FEEDS.pt;
+  return cached('news2:' + lang, 15 * 60e3, async () => {
+    const res = await Promise.allSettled(feed.sources.map(readFeed));
+    const items = res.filter((r) => r.status === 'fulfilled').flatMap((r) => r.value);
+    if (!items.length) throw new Error('sem notícias');
+    const seen = new Set();
+    return items.filter((i) => i.title && i.link && !seen.has(i.title.toLowerCase()) && seen.add(i.title.toLowerCase()))
+      .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).slice(0, 50);
+  }, force);
+}
+
+// ---------- vídeos (canal oficial do clube no YouTube, via RSS público) ----------
+const YT_CHANNEL = 'UCLzKhsxrExAC6yAdtZ-BOWw';
+export async function getVideos(force = false) {
+  return cached('videos', 30 * 60e3, async () => {
+    const rss = `https://www.youtube.com/feeds/videos.xml?channel_id=${YT_CHANNEL}`;
     let items;
-    try { items = await viaRss2Json(rss); } catch { items = await viaAllOrigins(rss); }
-    return items.filter((i) => i.title && i.link).slice(0, 40);
+    try {
+      const j = await fetchJSON(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rss)}`);
+      if (j.status !== 'ok') throw new Error('rss2json');
+      items = j.items.map((it) => ({ link: it.link, title: it.title, date: it.pubDate ? new Date(it.pubDate.replace(' ', 'T') + 'Z').toISOString() : null }));
+    } catch {
+      const r = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(rss)}`);
+      const xml = new DOMParser().parseFromString(await r.text(), 'text/xml');
+      items = [...xml.getElementsByTagName('entry')].map((e) => ({
+        link: e.querySelector('link')?.getAttribute('href'), title: e.querySelector('title')?.textContent,
+        date: e.querySelector('published')?.textContent,
+      }));
+    }
+    const out = items.map((v) => {
+      const m = /(?:v=|shorts\/|youtu\.be\/)([\w-]{11})/.exec(v.link || '');
+      return m ? { id: m[1], title: v.title, date: v.date, thumb: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`, short: /shorts\//.test(v.link) } : null;
+    }).filter(Boolean);
+    if (!out.length) throw new Error('sem vídeos');
+    return out;
   }, force);
 }

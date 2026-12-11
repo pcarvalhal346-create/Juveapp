@@ -90,6 +90,17 @@ export async function getFixtures(force = false) {
   }, force);
 }
 
+/** Emblema da equipa (para identificar a Juventus nas listas de jogos, como as outras equipas). */
+export async function getTeamBadge(id = TEAM_ID) {
+  const r = await cached('badge:' + id, 7 * 86400e3, async () => {
+    const j = await fetchJSON(`${TSDB}/lookupteam.php?id=${id}`);
+    const t = j.teams && j.teams[0];
+    if (!t || !(t.strBadge || t.strTeamBadge)) throw new Error('sem emblema');
+    return t.strBadge || t.strTeamBadge;
+  });
+  return r.data;
+}
+
 export async function getEvent(id) {
   const j = await fetchJSON(`${TSDB}/lookupevent.php?id=${id}`);
   return j.events && j.events[0] ? mapEvent(j.events[0]) : null;

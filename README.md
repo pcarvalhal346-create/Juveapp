@@ -1,5 +1,7 @@
 # Bianconeri — Fan App (não oficial)
 
+> Este repositório inclui também o jogo **[NEON RUNNER](neon-runner/)** (endless runner cyberpunk 2.5D em Three.js + TypeScript), numa pasta independente.
+
 App web instalável (PWA) para adeptos da Juventus. **Sem login, sem registo, sem compras, sem publicidade.**
 
 ## Funcionalidades

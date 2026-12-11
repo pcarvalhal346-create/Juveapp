@@ -377,3 +377,4 @@ a.player { display: block; }
 .switch-row input:checked::after { left: 23px; }
 .lg { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; scroll-behavior: auto !important; transition: none !important; } }
+.badge.team-juve { object-fit: cover; background: #000; border: 1px solid #333; }

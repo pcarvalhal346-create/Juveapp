@@ -1,6 +1,6 @@
 // Service worker: app shell em cache para funcionar offline.
-const CACHE = 'bianconeri-v3';
-const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/api.js', 'js/live.js', 'js/data.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'bianconeri-v4';
+const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/api.js', 'js/live.js', 'js/data.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/team-juventus.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

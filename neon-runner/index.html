@@ -31,6 +31,12 @@
           <button id="btn-pause" class="icon-btn" aria-label="Pausa"><span class="pause-icon"></span></button>
         </div>
         <div id="hud-best"></div>
+        <div id="hud-power" aria-live="polite">
+          <div class="chip chip-shield" id="pw-shield" hidden><i></i>Escudo</div>
+          <div class="chip chip-magnet" id="pw-magnet" hidden><i></i>Íman <b></b></div>
+          <div class="chip chip-double" id="pw-double" hidden><i></i>x2 <b></b></div>
+        </div>
+        <div id="hud-mode" hidden></div>
         <div class="controls">
           <div class="jump-hint" id="jump-hint">Toca à esquerda para saltar · segura para mais alto · toca outra vez no ar para salto duplo</div>
           <div class="ctrl-col">
@@ -54,17 +60,21 @@
           <div class="records">
             <div><small>Recorde</small><b id="menu-best">0</b></div>
             <div><small>Distância</small><b id="menu-dist">0 m</b></div>
-            <div><small>Créditos</small><b id="menu-credits">0</b></div>
+            <div><small>Carteira</small><b class="gold" id="menu-credits">0</b></div>
           </div>
           <button class="btn btn-primary" id="btn-play">Jogar</button>
-          <div class="row">
-            <button class="btn" id="btn-howto">Como jogar</button>
-            <button class="btn" id="btn-settings">Definições</button>
+          <button class="btn btn-daily" id="btn-daily"><b>Desafio diário</b><small id="daily-sub">O mesmo percurso para todos, hoje</small></button>
+          <div class="grid3">
+            <button class="btn" id="btn-missions">Missões <span class="badge" id="missions-badge" hidden></span></button>
+            <button class="btn" id="btn-shop">Loja</button>
+            <button class="btn" id="btn-records">Recordes</button>
           </div>
-          <div class="row">
+          <div class="grid3">
+            <button class="btn btn-small" id="btn-howto">Como jogar</button>
+            <button class="btn btn-small" id="btn-settings">Definições</button>
             <button class="btn btn-small" id="btn-fullscreen">Ecrã inteiro</button>
-            <button class="btn btn-small" id="btn-install" hidden>Instalar app</button>
           </div>
+          <button class="btn btn-small" id="btn-install" hidden>Instalar app</button>
         </div>
       </section>
 
@@ -81,6 +91,7 @@
       <section id="gameover" class="screen" hidden>
         <div class="panel">
           <h2 class="danger">Fim da corrida</h2>
+          <p class="mode-tag" id="go-mode" hidden></p>
           <p class="reason" id="go-reason"></p>
           <div class="new-record" id="go-record" hidden>Novo recorde!</div>
           <div class="final-score"><small>Pontuação</small><b id="go-score">0</b></div>
@@ -90,8 +101,13 @@
             <div><small>Drones</small><b id="go-drones">0</b></div>
           </div>
           <p class="best-line" id="go-best"></p>
+          <p class="earned" id="go-earned"></p>
+          <ul class="go-list" id="go-missions"></ul>
           <button class="btn btn-primary" id="btn-retry">Jogar de novo</button>
-          <button class="btn" id="btn-go-menu">Menu principal</button>
+          <div class="row">
+            <button class="btn" id="btn-rematch">Revanche</button>
+            <button class="btn" id="btn-go-menu">Menu</button>
+          </div>
         </div>
       </section>
 
@@ -111,8 +127,12 @@
           <label class="setting toggle"><span>Música</span><input type="checkbox" id="set-music" /><i></i></label>
           <label class="setting toggle"><span>Vibração</span><input type="checkbox" id="set-haptics" /><i></i></label>
           <label class="setting toggle"><span>Mostrar FPS</span><input type="checkbox" id="set-fps" /><i></i></label>
+          <h3>Acessibilidade</h3>
+          <label class="setting toggle"><span>Reduzir flashes e tremor</span><input type="checkbox" id="set-motion" /><i></i></label>
+          <label class="setting toggle"><span>Alto contraste</span><input type="checkbox" id="set-contrast" /><i></i></label>
+          <label class="setting toggle"><span>Modo canhoto <small>(salto à direita, botões à esquerda)</small></span><input type="checkbox" id="set-lefty" /><i></i></label>
           <p class="quality-now" id="quality-now"></p>
-          <button class="btn btn-small btn-danger" id="btn-reset">Apagar recordes</button>
+          <button class="btn btn-small btn-danger" id="btn-reset">Apagar recordes e progresso</button>
           <button class="btn btn-primary" id="btn-settings-back">Voltar</button>
         </div>
       </section>
@@ -125,10 +145,53 @@
             <div><b>Slide</b><span>Botão Slide · deslizar para baixo · ↓ / S</span><em>Passa por baixo de lasers e drones. No ar, faz uma queda rápida.</em></div>
             <div><b>Dash</b><span>Botão Dash · deslizar para a direita · Shift / → / D</span><em>Atravessa perigos e destrói drones. Recarrega em 2,4 s.</em></div>
             <div><b>Pausa</b><span>Botão ‖ · Esc / P</span><em>O jogo também pausa sozinho se mudares de app.</em></div>
+            <div><b>Wall-run</b><span>Salta contra um painel azul</span><em>Corres pela parede sobre precipícios largos. Salta no fim — o salto duplo volta.</em></div>
+            <div><b>Plataformas âmbar</b><span>Lajes instáveis</span><em>Caem pouco depois de as pisares. Não pares em cima delas.</em></div>
+            <div><b>Power-ups</b><span>Escudo · Íman · x2</span><em>O escudo aguenta um golpe; o íman puxa créditos; x2 duplica os pontos dos créditos.</em></div>
+            <div><b>Drones âmbar</b><span>Patrulham para cima e para baixo</span><em>Espera pelo momento certo, ou usa o dash.</em></div>
           </div>
-          <p class="note">Créditos seguidos aumentam o combo (até x4). Drones destruídos valem 25 pontos. A velocidade aumenta com a distância.</p>
+          <p class="note">Créditos seguidos aumentam o combo (até x4). Drones destruídos valem 25 pontos. A velocidade aumenta com a distância e o bioma muda a cada 1000 m. Os créditos ficam na carteira para gastar na loja.</p>
           <p class="note" id="ios-install">Para instalar no iPhone: Safari → Partilhar → Adicionar ao ecrã principal. No Android: menu ⋮ → Instalar app.</p>
           <button class="btn btn-primary" id="btn-howto-back">Voltar</button>
+        </div>
+      </section>
+
+      <section id="shop" class="screen" hidden>
+        <div class="panel panel-wide">
+          <div class="panel-head"><h2>Loja</h2><span class="wallet"><i class="coin"></i><b id="shop-wallet">0</b></span></div>
+          <div class="seg seg-tabs" id="shop-tabs" role="tablist">
+            <button data-v="suit" role="tab">Fatos</button>
+            <button data-v="trail" role="tab">Rastos</button>
+          </div>
+          <div class="shop-grid" id="shop-grid"></div>
+          <button class="btn btn-primary" id="btn-shop-back">Voltar</button>
+        </div>
+      </section>
+
+      <section id="missions" class="screen" hidden>
+        <div class="panel panel-wide">
+          <div class="panel-head"><h2>Missões</h2><span class="muted" id="missions-level"></span></div>
+          <ul class="mission-list" id="mission-list"></ul>
+          <div class="panel-head"><h3>Conquistas</h3><span class="muted" id="ach-count"></span></div>
+          <div class="ach-grid" id="ach-grid"></div>
+          <button class="btn btn-primary" id="btn-missions-back">Voltar</button>
+        </div>
+      </section>
+
+      <section id="records" class="screen" hidden>
+        <div class="panel panel-wide">
+          <h2>Recordes</h2>
+          <div class="seg seg-tabs" id="records-tabs" role="tablist">
+            <button data-v="local" role="tab">Neste aparelho</button>
+            <button data-v="all" role="tab">Online</button>
+            <button data-v="daily" role="tab">Diário de hoje</button>
+          </div>
+          <ol class="board" id="board"></ol>
+          <p class="note" id="board-note"></p>
+          <div class="row">
+            <button class="btn" id="btn-ghost-best">Correr contra o melhor fantasma</button>
+            <button class="btn btn-primary" id="btn-records-back">Voltar</button>
+          </div>
         </div>
       </section>
 
@@ -143,8 +206,8 @@
 
       <div id="confirm" class="screen" hidden>
         <div class="panel">
-          <h2>Apagar recordes?</h2>
-          <p>A pontuação máxima, a distância e os créditos acumulados voltam a zero.</p>
+          <h2>Apagar tudo?</h2>
+          <p>Recordes, carteira, compras, missões, conquistas e fantasmas voltam a zero. As definições mantêm-se.</p>
           <div class="row">
             <button class="btn" id="btn-confirm-no">Cancelar</button>
             <button class="btn btn-danger" id="btn-confirm-yes">Apagar</button>

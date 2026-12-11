@@ -100,6 +100,9 @@ export class InputManager {
     this.bindButton(buttons.dash, 'dash');
   }
 
+  /** Troca os lados (salto à direita, botões e gestos à esquerda). */
+  leftHanded = false;
+
   setEnabled(on: boolean): void {
     this.enabled = on;
     if (!on) {
@@ -151,7 +154,9 @@ export class InputManager {
     if (!this.enabled) return;
     this.touchLayer.setPointerCapture?.(e.pointerId);
     const rect = this.touchLayer.getBoundingClientRect();
-    const left = e.clientX - rect.left < rect.width * 0.5;
+    const onLeft = e.clientX - rect.left < rect.width * 0.5;
+    // Modo canhoto: a zona de salto passa para a direita e os gestos para a esquerda
+    const left = this.leftHanded ? !onLeft : onLeft;
     const t: TouchTrack = { startX: e.clientX, startY: e.clientY, startT: performance.now(), zone: left ? 'jump' : 'right', gestured: false };
     this.tracks.set(e.pointerId, t);
     // Rato / caneta: qualquer clique salta (jogar no desktop sem teclado)

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PlayerState } from '../game/types';
+import type { SuitColors } from '../meta/Shop';
 import { PALETTE, blobTexture, neon } from './materials';
 
 const damp = (a: number, b: number, l: number, dt: number) => a + (b - a) * (1 - Math.exp(-l * dt));
@@ -33,16 +34,40 @@ export class PlayerView {
   private flip = 0;
   private lastJumps = 0;
   private deadT = 0;
+  private readonly suitMat: THREE.MeshLambertMaterial;
+  private readonly darkMat: THREE.MeshLambertMaterial;
+  private readonly scarfMat: THREE.MeshLambertMaterial;
+  private readonly accentColor = PALETTE.cyan.clone();
+  private readonly visorColor = PALETTE.magenta.clone();
+  private readonly ghostMat: THREE.MeshBasicMaterial | null;
+  // Cachecol de néon: corrente de pontos com inércia (em coordenadas do mundo)
+  private readonly scarf: THREE.Mesh[] = [];
+  private readonly scarfPts: THREE.Vector3[] = [];
+  private scarfInit = false;
+  private readonly neck = new THREE.Vector3();
+  private readonly tmp = new THREE.Vector3();
+  // Efeitos dos power-ups
+  private readonly shield: THREE.Mesh;
+  private readonly magnet: THREE.Mesh;
+  private readonly shieldMat: THREE.MeshBasicMaterial;
 
-  constructor() {
-    const suit = new THREE.MeshLambertMaterial({ color: '#5b5390', emissive: '#1a1440' });
-    const dark = new THREE.MeshLambertMaterial({ color: '#2c2748', emissive: '#0d0a20' });
-    const skin = new THREE.MeshLambertMaterial({ color: '#c98f8a', emissive: '#2a1420' });
+  constructor(opts: { ghost?: boolean } = {}) {
+    this.ghostMat = opts.ghost
+      ? neon(new THREE.Color('#b9a8ff'), 0.9, { transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false })
+      : null;
+    const g = this.ghostMat;
+    this.suitMat = new THREE.MeshLambertMaterial({ color: '#5b5390', emissive: '#1a1440' });
+    this.darkMat = new THREE.MeshLambertMaterial({ color: '#2c2748', emissive: '#0d0a20' });
+    this.scarfMat = new THREE.MeshLambertMaterial({ color: '#ff2bd6', emissive: '#7a0f66' });
+    const suit = g ?? this.suitMat;
+    const dark = g ?? this.darkMat;
+    const skin = g ?? new THREE.MeshLambertMaterial({ color: '#c98f8a', emissive: '#2a1420' });
     this.accentMat = neon(PALETTE.cyan, 1.8);
     this.visorMat = neon(PALETTE.magenta, 2.2);
     // As caixas de cada parte rígida são fundidas por material no fim (menos draw calls).
     const pending = new Map<THREE.Object3D, Map<THREE.Material, THREE.BufferGeometry[]>>();
     const part = (parent: THREE.Object3D, w: number, h: number, d: number, mat: THREE.Material, y = 0, x = 0, z = 0) => {
+      if (g) mat = g;
       let byMat = pending.get(parent);
       if (!byMat) pending.set(parent, (byMat = new Map()));
       const list = byMat.get(mat) ?? [];
@@ -106,6 +131,30 @@ export class PlayerView {
       }
     }
 
+    // Cachecol (6 segmentos) — só no corredor principal
+    if (!g) {
+      const seg = new THREE.BoxGeometry(1, 0.09, 0.16);
+      for (let i = 0; i < 6; i++) {
+        const m = new THREE.Mesh(seg, this.scarfMat);
+        m.frustumCulled = false;
+        this.scarf.push(m);
+        this.root.add(m);
+        this.scarfPts.push(new THREE.Vector3());
+      }
+      this.scarfPts.push(new THREE.Vector3());
+    }
+
+    // Escudo e íman
+    this.shieldMat = neon(PALETTE.cyan, 1.2, { transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, wireframe: true });
+    this.shield = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), this.shieldMat);
+    this.shield.position.y = 0.9;
+    this.shield.visible = false;
+    this.root.add(this.shield);
+    this.magnet = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.035, 4, 32), neon(PALETTE.red, 2.2, { transparent: true, opacity: 0.8 }));
+    this.magnet.position.y = 0.9;
+    this.magnet.visible = false;
+    this.root.add(this.magnet);
+
     // Sombra no telhado
     this.shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1.4, 1.4),
@@ -115,8 +164,32 @@ export class PlayerView {
     this.shadow.renderOrder = 1;
   }
 
+  /** Cores do fato equipado na loja. */
+  setSuit(c: SuitColors): void {
+    this.suitMat.color.set(c.body).multiplyScalar(1.6);
+    this.suitMat.emissive.set(c.body).multiplyScalar(0.5);
+    this.darkMat.color.set(c.body).multiplyScalar(0.8);
+    this.darkMat.emissive.set(c.body).multiplyScalar(0.25);
+    this.accentColor.set(c.accent);
+    this.visorColor.set(c.visor);
+    this.scarfMat.color.set(c.scarf);
+    this.scarfMat.emissive.set(c.scarf).multiplyScalar(0.45);
+  }
+
+  /** Mostra o escudo / íman e realça o fato com o x2. */
+  setEffects(shield: boolean, magnet: boolean, time: number): void {
+    this.shield.visible = shield;
+    this.magnet.visible = magnet;
+    if (shield) {
+      this.shield.rotation.set(time * 0.7, time * 1.1, 0);
+      this.shieldMat.opacity = 0.22 + Math.sin(time * 5) * 0.06;
+    }
+    if (magnet) this.magnet.rotation.set(Math.PI / 2 + Math.sin(time * 3) * 0.3, time * 4, 0);
+  }
+
   reset(): void {
     this.deadT = 0;
+    this.scarfInit = false;
     this.flip = 0;
     this.body.rotation.set(0, 0, 0);
     this.body.position.set(0, 0.9, 0);
@@ -140,7 +213,7 @@ export class PlayerView {
 
     // Blends suaves entre poses
     this.slideBlend = damp(this.slideBlend, p.sliding ? 1 : 0, 22, dt);
-    this.airBlend = damp(this.airBlend, p.grounded ? 0 : 1, 14, dt);
+    this.airBlend = damp(this.airBlend, p.grounded || p.wallRunning ? 0 : 1, 14, dt);
     this.dashBlend = damp(this.dashBlend, p.dashing ? 1 : 0, 20, dt);
 
     // Mortal no salto duplo
@@ -189,10 +262,16 @@ export class PlayerView {
     this.head.rotation.z = this.slideBlend * 0.9 - this.dashBlend * 0.2;
 
     // Brilho do fato: pulsa e acende com o dash
+    // Wall-run: inclina o corpo para a parede (que está atrás)
+    if (p.wallRunning) this.body.rotation.x = damp(this.body.rotation.x, -0.35, 12, dt);
+    else this.body.rotation.x = damp(this.body.rotation.x, 0, 12, dt);
+
     const glow = 1.6 + Math.sin(time * 6) * 0.2 + this.dashBlend * 2.4;
-    this.accentMat.color.copy(PALETTE.cyan).multiplyScalar(glow);
-    if (p.dashing) this.visorMat.color.copy(PALETTE.cyan).multiplyScalar(3);
-    else this.visorMat.color.copy(PALETTE.magenta).multiplyScalar(2.2);
+    this.accentMat.color.copy(this.accentColor).multiplyScalar(glow);
+    if (p.dashing) this.visorMat.color.copy(this.accentColor).multiplyScalar(3);
+    else this.visorMat.color.copy(this.visorColor).multiplyScalar(2.2);
+
+    this.updateScarf(dt, x, y, p.vx, time);
 
     // Sombra
     if (groundY !== null && y >= groundY - 0.01) {
@@ -203,6 +282,40 @@ export class PlayerView {
       this.shadow.scale.set(k * (1 + this.slideBlend * 0.6), k, 1);
     } else {
       this.shadow.visible = false;
+    }
+  }
+
+  private updateScarf(dt: number, x: number, y: number, vx: number, time: number): void {
+    if (!this.scarf.length) return;
+    this.root.updateMatrixWorld(true);
+    this.head.getWorldPosition(this.neck);
+    this.neck.y -= 0.12;
+    this.neck.x -= 0.08;
+    const pts = this.scarfPts;
+    const L = 0.17;
+    if (!this.scarfInit) {
+      for (let i = 0; i < pts.length; i++) pts[i].set(this.neck.x - i * L, this.neck.y, 0.05);
+      this.scarfInit = true;
+    }
+    pts[0].copy(this.neck);
+    const k = 1 - Math.exp(-dt * 30);
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      // o vento relativo empurra para trás; ondulação ao longo do cachecol
+      const wave = Math.sin(time * 14 - i * 0.9) * 0.05 * i;
+      this.tmp.set(a.x - L * 1.2, a.y + wave + 0.01 * Math.min(vx, 20) / 20 - 0.04, 0.05);
+      b.lerp(this.tmp, k);
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 1;
+      b.x = a.x + (dx / d) * L;
+      b.y = a.y + (dy / d) * L;
+    }
+    for (let i = 0; i < this.scarf.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const m = this.scarf[i];
+      m.position.set((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y, 0.05);
+      m.rotation.set(0, 0, Math.atan2(b.y - a.y, b.x - a.x));
+      m.scale.set(L * 1.15, 1 - i * 0.07, 1);
     }
   }
 }

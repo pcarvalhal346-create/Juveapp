@@ -42,9 +42,27 @@
 - [x] `npm test` passa; `npm run build` sem erros de TypeScript.
 - [x] README com instruções de desenvolvimento, build e deployment.
 
-## Depois do MVP (sugestões)
+## Fase 2 — melhorias aplicadas
 
-Ordenadas por impacto/esforço:
+Todas as sugestões abaixo foram implementadas (com testes e E2E):
+
+| Sugestão | Implementação | Validação |
+|---|---|---|
+| Loja | `src/meta/Shop.ts`: 6 fatos e 5 rastos comprados com a carteira; o fato muda as cores do modelo procedural | `tests/meta.test.ts`, E2E compra e equipa |
+| Missões e conquistas | `src/meta/Progression.ts`: 3 missões rotativas por nível com recompensa; 13 conquistas | `tests/meta.test.ts` |
+| Desafio diário | `src/meta/Daily.ts`: semente da data local, melhor do dia e tentativas guardados | testes + E2E |
+| Power-ups | escudo (aguenta um golpe), íman (puxa créditos a 5 m), x2 (créditos a dobrar, 10 s) em `Simulation` | `tests/mechanics.test.ts` |
+| Novos obstáculos | drones de patrulha (âmbar), plataformas instáveis que caem, painéis de wall-run sobre precipícios largos | testes de física + bot em 7 mundos |
+| Biomas | `src/render/Biomes.ts`: 5 paletas que mudam a cada 1000 m com transição suave | captura visual |
+| Fantasma | `src/meta/Ghost.ts`: posição gravada a 20 Hz (4 bytes/frame), reproduzida em "Revanche", no diário e em "Correr contra o melhor fantasma" | testes + E2E |
+| Recordes online | `src/meta/Leaderboard.ts`: top 10 local + tabela partilhada (geral e diário) através da base de dados do artefacto Claude, com nomes dos perfis | testes da lógica; E2E confirma a mensagem fora do Claude |
+| Acessibilidade | reduzir flashes e tremor, alto contraste, modo canhoto (troca os lados do toque) | E2E |
+| Modelo melhor | sem assets externos (restrição do projeto): cachecol de néon com física simples, cores do fato configuráveis, pose de wall-run, escudo e íman visíveis | captura visual |
+
+Nota: a tabela online confia nas pontuações enviadas por cada jogador (só pode escrever o seu
+próprio documento). A validação por replay do input fica como trabalho futuro.
+
+## Sugestões originais
 
 1. **Loja com os créditos acumulados** (já são guardados em `totalCredits`): cores do fato, rastos néon,
    efeitos de dash. Puramente cosmético para não desequilibrar.

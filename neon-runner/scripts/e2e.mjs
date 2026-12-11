@@ -85,6 +85,53 @@ await page.click('#btn-pause');
 await page.click('#btn-pause-menu');
 assert(await state() === 'menu', 'menu principal a partir da pausa');
 
+// ---- Meta-jogo: loja, missões, recordes, diário, revanche com fantasma, acessibilidade
+await page.evaluate(() => { window.__neon.save.data.wallet = 1000; window.__neon.save.save(); });
+await page.click('#btn-records');
+assert(await page.isVisible('#records'), 'abre os recordes');
+assert((await page.locator('#board li').count()) >= 1, 'recordes locais listam a partida jogada');
+await page.click('#records-tabs button[data-v="all"]');
+await page.waitForFunction(() => !document.getElementById('board').textContent.includes('A carregar'), null, { timeout: 30000 });
+assert((await page.textContent('#board')).includes('indisponível'), 'fora do Claude, a tabela online diz que não está disponível');
+await page.click('#btn-records-back');
+await page.click('#btn-shop');
+assert(await page.isVisible('#shop'), 'abre a loja');
+await page.click('#shop-grid .item[data-id="suit-sunset"]');
+assert(await page.evaluate(() => window.__neon.save.data.equipped.suit) === 'suit-sunset', 'compra e equipa um fato');
+assert(await page.evaluate(() => window.__neon.save.data.wallet) === 750, 'a compra desconta da carteira (+50 da conquista da primeira compra)');
+await page.click('#shop-tabs button[data-v="trail"]');
+await page.click('#shop-grid .item[data-id="trail-magenta"]');
+assert(await page.evaluate(() => window.__neon.save.data.owned.includes('trail-magenta')), 'compra um rasto');
+await page.screenshot({ path: `${out}/08-loja.png` });
+await page.click('#btn-shop-back');
+await page.click('#btn-missions');
+assert((await page.locator('#mission-list li').count()) === 3, 'mostra 3 missões');
+await page.screenshot({ path: `${out}/09-missoes.png` });
+await page.click('#btn-missions-back');
+await page.click('#btn-settings');
+await page.click('label:has(#set-lefty)');
+assert(await page.evaluate(() => document.body.classList.contains('lefty') && window.__neon.input.leftHanded), 'modo canhoto troca os lados');
+await page.click('label:has(#set-lefty)');
+await page.click('label:has(#set-motion)');
+assert(await page.evaluate(() => !window.__neon.renderer.cameraCtl.shakeEnabled), 'reduzir movimento desliga o tremor');
+await page.click('label:has(#set-motion)');
+await page.click('#btn-settings-back');
+
+await page.click('#btn-daily');
+await page.waitForTimeout(300);
+assert(await state() === 'playing' && await page.isVisible('#hud-mode'), 'desafio diário começa com a etiqueta no HUD');
+const dailySeed = await page.evaluate(() => window.__neon.sim.seed);
+await page.waitForFunction(() => window.__neon.state === 'gameover', null, { timeout: 30000 });
+assert((await page.textContent('#go-earned')).includes('créditos'), 'o fim mostra os créditos ganhos');
+assert(await page.evaluate(() => window.__neon.save.data.daily.attempts) === 1, 'conta a tentativa do diário');
+await page.click('#btn-rematch');
+await page.waitForTimeout(500);
+assert(await page.evaluate(() => window.__neon.sim.seed) === dailySeed, 'revanche repete a mesma semente');
+assert(await page.evaluate(() => window.__neon.renderer.ghost.root.visible), 'revanche mostra o fantasma');
+await page.screenshot({ path: `${out}/10-fantasma.png` });
+await page.click('#btn-pause');
+await page.click('#btn-pause-menu');
+
 // Retrato: aviso para rodar
 await page.touchscreen.tap(900, 8); // toque num sítio vazio: o dispositivo passa a "tátil"
 await page.setViewportSize({ width: 412, height: 860 });

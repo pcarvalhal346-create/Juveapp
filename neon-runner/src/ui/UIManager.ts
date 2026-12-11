@@ -1,13 +1,23 @@
 import type { DeathReason } from '../game/types';
+import type { LocalEntry, OnlineEntry } from '../meta/Leaderboard';
+import { ACHIEVEMENTS, missionText } from '../meta/Progression';
+import { SHOP_ITEMS, type ItemKind } from '../meta/Shop';
 import type { QualitySetting, SaveData, Settings } from '../save/SaveManager';
 
-export type Screen = 'menu' | 'pause' | 'gameover' | 'settings' | 'howto' | 'rotate' | 'confirm' | 'fatal';
+export type Screen = 'menu' | 'pause' | 'gameover' | 'settings' | 'howto' | 'rotate' | 'confirm' | 'fatal' | 'shop' | 'missions' | 'records';
+export type BoardTab = 'local' | 'all' | 'daily';
 
 export interface UIHandlers {
   onPlay(): void;
   onPause(): void;
   onResume(): void;
   onRestart(): void;
+  onDaily(): void;
+  onRematch(): void;
+  onGhostBest(): void;
+  onBuy(id: string): void;
+  onEquip(id: string): void;
+  onBoard(tab: BoardTab): void;
   onMenu(): void;
   onSettings(patch: Partial<Settings>): void;
   onResetRecords(): void;
@@ -27,6 +37,13 @@ export interface GameOverInfo {
   newBestDistance: boolean;
   bestScore: number;
   bestDistance: number;
+  daily: boolean;
+  ghost: boolean;
+  earned: number;
+  missions: string[];
+  achievements: string[];
+  newDailyBest: boolean;
+  localRank: number;
 }
 
 const REASONS: Record<DeathReason, string> = {
@@ -35,6 +52,13 @@ const REASONS: Record<DeathReason, string> = {
   barrier: 'Atingiste uma barreira.',
   laser: 'Cortado por um laser. Desliza por baixo!',
   drone: 'Abatido por um drone. Desliza, salta ou usa o dash.',
+};
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
 };
 
 const QUALITY_NAMES: Record<string, string> = { high: 'alta', medium: 'média', low: 'baixa' };
@@ -70,9 +94,16 @@ export class UIManager {
   private last = { score: -1, dist: -1, credits: -1, mult: -1, dash: -1 };
   private toastTimer = 0;
   private hintShownRuns = 0;
+  private shopTab: ItemKind = 'suit';
+  private boardTab: BoardTab = 'local';
+  private data: SaveData | null = null;
+  private pw = { shield: $('pw-shield'), magnet: $('pw-magnet'), double: $('pw-double') };
+  private lastPw = { shield: false, magnet: -1, double: -1 };
+  /** Screen a que o "Voltar" da loja/missões/recordes regressa. */
+  private metaReturn: Screen = 'menu';
 
   constructor(private readonly h: UIHandlers) {
-    for (const s of ['menu', 'pause', 'gameover', 'settings', 'howto', 'rotate', 'confirm', 'fatal'] as Screen[]) this.screens.set(s, $(s));
+    for (const s of ['menu', 'pause', 'gameover', 'settings', 'howto', 'rotate', 'confirm', 'fatal', 'shop', 'missions', 'records'] as Screen[]) this.screens.set(s, $(s));
 
     const click = (id: string, fn: () => void) =>
       $(id).addEventListener('click', (e) => {
@@ -81,6 +112,36 @@ export class UIManager {
         fn();
       });
     click('btn-play', () => this.h.onPlay());
+    click('btn-daily', () => this.h.onDaily());
+    click('btn-rematch', () => this.h.onRematch());
+    click('btn-ghost-best', () => this.h.onGhostBest());
+    click('btn-shop', () => this.openMeta('shop'));
+    click('btn-missions', () => this.openMeta('missions'));
+    click('btn-records', () => this.openMeta('records'));
+    click('btn-shop-back', () => this.show(this.metaReturn));
+    click('btn-missions-back', () => this.show(this.metaReturn));
+    click('btn-records-back', () => this.show(this.metaReturn));
+    $('shop-tabs').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b?.dataset.v) return;
+      this.h.onClick();
+      this.shopTab = b.dataset.v as ItemKind;
+      this.renderShop();
+    });
+    $('shop-grid').addEventListener('click', (e) => {
+      const card = (e.target as HTMLElement).closest<HTMLElement>('.item');
+      const id = card?.dataset.id;
+      if (!id || !this.data) return;
+      this.h.onClick();
+      if (this.data.owned.includes(id)) this.h.onEquip(id);
+      else this.h.onBuy(id);
+    });
+    $('records-tabs').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button');
+      if (!b?.dataset.v) return;
+      this.h.onClick();
+      this.setBoardTab(b.dataset.v as BoardTab);
+    });
     click('btn-howto', () => this.show('howto'));
     click('btn-howto-back', () => this.show('menu'));
     click('btn-settings', () => this.openSettings('menu'));
@@ -119,6 +180,152 @@ export class UIManager {
     toggle('set-music', 'music');
     toggle('set-haptics', 'haptics');
     toggle('set-fps', 'showFps');
+    toggle('set-motion', 'reduceMotion');
+    toggle('set-contrast', 'highContrast');
+    toggle('set-lefty', 'leftHanded');
+  }
+
+  private openMeta(s: 'shop' | 'missions' | 'records'): void {
+    this.metaReturn = this.current === 'gameover' ? 'gameover' : 'menu';
+    if (s === 'shop') this.renderShop();
+    if (s === 'missions') this.renderMissions();
+    if (s === 'records') this.setBoardTab(this.boardTab);
+    this.show(s);
+  }
+
+  /** Atualiza tudo o que depende dos dados guardados (menu, loja, missões). */
+  setData(d: SaveData, dailyKey: string): void {
+    this.data = d;
+    this.setRecords(d);
+    const sub = $('daily-sub');
+    sub.textContent = d.daily.key === dailyKey && d.daily.attempts > 0
+      ? `Hoje: melhor ${fmt(d.daily.best)} pts em ${d.daily.attempts} tentativa${d.daily.attempts === 1 ? '' : 's'}`
+      : 'O mesmo percurso para todos, hoje';
+    const done = d.missions.active.filter((m) => m.progress > 0 && !m.done).length;
+    const badge = $('missions-badge');
+    badge.hidden = done === 0;
+    badge.textContent = String(done);
+    $('btn-ghost-best').hidden = !d.bestGhost;
+    if (this.current === 'shop') this.renderShop();
+    if (this.current === 'missions') this.renderMissions();
+  }
+
+  private renderShop(): void {
+    const d = this.data;
+    if (!d) return;
+    $('shop-wallet').textContent = fmt(d.wallet);
+    for (const b of $('shop-tabs').querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-selected', String(b.dataset.v === this.shopTab));
+    for (const b of $('shop-tabs').querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-checked', String(b.dataset.v === this.shopTab));
+    const grid = $('shop-grid');
+    grid.replaceChildren();
+    for (const it of SHOP_ITEMS) {
+      if (it.kind !== this.shopTab) continue;
+      const owned = d.owned.includes(it.id);
+      const equipped = d.equipped[it.kind] === it.id;
+      const card = el('button', `item${equipped ? ' equipped' : ''}`);
+      card.dataset.id = it.id;
+      const sw = el('div', `sw${it.trail ? ' trail' : ''}`);
+      const cols = it.suit ? [it.suit.body, it.suit.accent, it.suit.visor, it.suit.scarf] : [it.trail!];
+      for (const c of cols) {
+        const i = el('i');
+        i.style.background = c;
+        i.style.color = c;
+        sw.append(i);
+      }
+      card.append(sw, el('b', '', it.name));
+      if (equipped) card.append(el('small', '', 'Equipado'));
+      else if (owned) card.append(el('small', '', 'Equipar'));
+      else card.append(el('small', d.wallet >= it.price ? 'price' : 'price poor', `${fmt(it.price)} créditos`));
+      card.setAttribute('aria-label', `${it.name}${equipped ? ', equipado' : owned ? ', equipar' : `, comprar por ${it.price} créditos`}`);
+      grid.append(card);
+    }
+  }
+
+  private renderMissions(): void {
+    const d = this.data;
+    if (!d) return;
+    $('missions-level').textContent = `Nível ${d.missions.level + 1}`;
+    const list = $('mission-list');
+    list.replaceChildren();
+    for (const m of d.missions.active) {
+      const li = el('li', 'mission');
+      li.append(el('span', '', missionText(m)), el('small', '', `+${m.reward}`));
+      const bar = el('div', 'bar');
+      const fill = el('i');
+      fill.style.width = `${Math.min(100, (m.progress / m.target) * 100)}%`;
+      bar.append(fill);
+      li.append(bar, el('span', 'muted', `${fmt(m.progress)} / ${fmt(m.target)}`));
+      list.append(li);
+    }
+    $('ach-count').textContent = `${d.achievements.length} / ${ACHIEVEMENTS.length}`;
+    const grid = $('ach-grid');
+    grid.replaceChildren();
+    for (const a of ACHIEVEMENTS) {
+      const done = d.achievements.includes(a.id);
+      const card = el('div', `ach${done ? ' done' : ''}`);
+      card.append(el('b', '', `${done ? '★ ' : ''}${a.name}`), el('span', '', `${a.desc} · +${a.reward}`));
+      grid.append(card);
+    }
+  }
+
+  private setBoardTab(tab: BoardTab): void {
+    this.boardTab = tab;
+    for (const b of $('records-tabs').querySelectorAll<HTMLButtonElement>('button')) {
+      b.setAttribute('aria-selected', String(b.dataset.v === tab));
+      b.setAttribute('aria-checked', String(b.dataset.v === tab));
+    }
+    if (tab === 'local') this.showLocalBoard(this.data?.local ?? []);
+    else this.showBoardMessage('A carregar…');
+    this.h.onBoard(tab);
+  }
+
+  get board(): BoardTab {
+    return this.boardTab;
+  }
+
+  showLocalBoard(list: LocalEntry[]): void {
+    const ol = $('board');
+    ol.replaceChildren();
+    if (!list.length) ol.append(el('li', 'empty', 'Ainda sem partidas. Vai correr!'));
+    for (const e of list) {
+      const li = el('li');
+      li.append(el('span', '', `${e.date || '—'}${e.daily ? ' · diário' : ''} · ${fmt(e.distance)} m`), el('b', '', fmt(e.score)));
+      ol.append(li);
+    }
+    $('board-note').textContent = 'As 10 melhores partidas guardadas neste aparelho.';
+  }
+
+  showOnlineBoard(list: OnlineEntry[], daily: boolean): void {
+    const ol = $('board');
+    ol.replaceChildren();
+    if (!list.length) ol.append(el('li', 'empty', daily ? 'Ninguém jogou o desafio de hoje. Sê o primeiro!' : 'Ainda não há pontuações online.'));
+    for (const e of list) {
+      const li = el('li', e.me ? 'me' : '');
+      li.append(el('span', '', `${e.name}${e.me ? ' (tu)' : ''}${daily ? '' : ` · ${fmt(e.distance)} m`}`), el('b', '', fmt(daily ? e.dailyBest : e.best)));
+      ol.append(li);
+    }
+    $('board-note').textContent = daily ? 'Melhor pontuação de cada pessoa no desafio de hoje.' : 'Melhor pontuação de cada pessoa que abriu este jogo.';
+  }
+
+  showBoardMessage(text: string, note = ''): void {
+    const ol = $('board');
+    ol.replaceChildren(el('li', 'empty', text));
+    $('board-note').textContent = note;
+  }
+
+  /** Temporizadores dos power-ups no HUD (só escreve quando muda). */
+  updatePowerUps(shield: boolean, magnet: number, double: number): void {
+    const l = this.lastPw;
+    if (shield !== l.shield) { this.pw.shield.hidden = !shield; l.shield = shield; }
+    const m = Math.ceil(magnet), x = Math.ceil(double);
+    if (m !== l.magnet) { this.pw.magnet.hidden = m <= 0; this.pw.magnet.querySelector('b')!.textContent = `${m}s`; l.magnet = m; }
+    if (x !== l.double) { this.pw.double.hidden = x <= 0; this.pw.double.querySelector('b')!.textContent = `${x}s`; l.double = x; }
+  }
+
+  setMode(text: string | null): void {
+    const m = $('hud-mode');
+    m.hidden = !text;
+    m.textContent = text ?? '';
   }
 
   get screen(): Screen | null {
@@ -165,6 +372,12 @@ export class UIManager {
     $<HTMLInputElement>('set-music').checked = s.music;
     $<HTMLInputElement>('set-haptics').checked = s.haptics;
     $<HTMLInputElement>('set-fps').checked = s.showFps;
+    $<HTMLInputElement>('set-motion').checked = s.reduceMotion;
+    $<HTMLInputElement>('set-contrast').checked = s.highContrast;
+    $<HTMLInputElement>('set-lefty').checked = s.leftHanded;
+    document.body.classList.toggle('lefty', s.leftHanded);
+    document.body.classList.toggle('contrast', s.highContrast);
+    document.body.classList.toggle('calm', s.reduceMotion);
     this.fpsEl.hidden = !s.showFps;
     this.setQualityNow(s.quality, tierNow);
   }
@@ -176,7 +389,7 @@ export class UIManager {
   setRecords(d: SaveData): void {
     $('menu-best').textContent = fmt(d.bestScore);
     $('menu-dist').textContent = `${fmt(d.bestDistance)} m`;
-    $('menu-credits').textContent = fmt(d.totalCredits);
+    $('menu-credits').textContent = fmt(d.wallet);
     this.elBest.textContent = d.bestScore > 0 ? `Recorde ${fmt(d.bestScore)}` : '';
   }
 
@@ -185,6 +398,8 @@ export class UIManager {
     document.body.classList.toggle('playing', on);
     if (on) {
       this.last = { score: -1, dist: -1, credits: -1, mult: -1, dash: -1 };
+      this.lastPw = { shield: true, magnet: 1, double: 1 };
+      this.updatePowerUps(false, 0, 0);
       this.hintShownRuns++;
       this.jumpHint.classList.remove('fade');
       // Dica visível só nas primeiras partidas e durante uns segundos
@@ -226,9 +441,18 @@ export class UIManager {
     $('go-credits').textContent = fmt(info.credits);
     $('go-drones').textContent = fmt(info.drones);
     $('go-record').hidden = !info.newBestScore;
+    $('go-record').textContent = info.newBestScore ? 'Novo recorde!' : '';
+    const mode = $('go-mode');
+    mode.hidden = !info.daily && !info.ghost;
+    mode.textContent = info.daily ? (info.newDailyBest ? 'Desafio diário · melhor de hoje!' : 'Desafio diário') : info.ghost ? 'Contra o fantasma' : '';
     $('go-best').textContent = info.newBestScore
       ? `Recorde anterior batido! Melhor distância: ${fmt(info.bestDistance)} m`
-      : `Recorde: ${fmt(info.bestScore)} pontos · ${fmt(info.bestDistance)} m`;
+      : `Recorde: ${fmt(info.bestScore)} pontos · ${fmt(info.bestDistance)} m${info.localRank >= 0 ? ` · ${info.localRank + 1}.º neste aparelho` : ''}`;
+    $('go-earned').textContent = `+${fmt(info.earned)} créditos para a carteira`;
+    const list = $('go-missions');
+    list.replaceChildren();
+    for (const m of info.missions) list.append(el('li', '', `Missão: ${m}`));
+    for (const a of info.achievements) list.append(el('li', '', `Conquista: ${a}`));
     this.show('gameover');
   }
 

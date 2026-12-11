@@ -2,7 +2,8 @@
  * Áudio 100% sintetizado (WebAudio): efeitos e uma faixa synthwave procedural.
  * O AudioContext só é criado/retomado num gesto do utilizador (exigência do iOS/Chrome).
  */
-type Sfx = 'jump' | 'doubleJump' | 'land' | 'slide' | 'dash' | 'dashReady' | 'credit' | 'drone' | 'death' | 'milestone' | 'click';
+export type Sfx = 'jump' | 'doubleJump' | 'land' | 'slide' | 'dash' | 'dashReady' | 'credit' | 'drone' | 'death' | 'milestone' | 'click'
+  | 'powerUp' | 'shieldBreak' | 'wallRun' | 'crumble' | 'buy';
 
 const NOTE = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -241,6 +242,21 @@ export class AudioManager {
         [0, 4, 7, 12].forEach((n, i) => this.tone(t + i * 0.07, NOTE(72 + n), 0.18, 'square', 0.09, 5000, this.sfxBus));
         break;
       case 'click': this.tone(t, 880, 0.05, 'square', 0.06, 4000, this.sfxBus); break;
+      case 'powerUp':
+        [0, 7, 12, 19].forEach((n, i) => this.tone(t + i * 0.05, NOTE(76 + n), 0.14, 'triangle', 0.12, 7000, this.sfxBus));
+        break;
+      case 'shieldBreak':
+        this.noiseHit(t, 0.4, 4200, 0.35, 'highpass', this.sfxBus);
+        this.sweep(t, 1600, 300, 0.35, 'triangle', 0.16);
+        break;
+      case 'wallRun': this.noiseHit(t, 0.45, 5200, 0.16, 'bandpass', this.sfxBus); break;
+      case 'crumble':
+        this.noiseHit(t, 0.5, 300, 0.4, 'lowpass', this.sfxBus);
+        this.sweep(t + 0.05, 140, 60, 0.4, 'square', 0.08);
+        break;
+      case 'buy':
+        [0, 4, 7].forEach((n, i) => this.tone(t + i * 0.06, NOTE(79 + n), 0.12, 'sine', 0.14, 8000, this.sfxBus));
+        break;
     }
   }
 }

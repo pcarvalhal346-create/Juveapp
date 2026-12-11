@@ -3,13 +3,19 @@ import { AudioManager } from '../audio/AudioManager';
 import { PLAYER, SIM } from '../config';
 import { AutoPilot } from '../game/AutoPilot';
 import { Simulation } from '../game/Simulation';
+import { createPlayer } from '../game/PlayerController';
 import { emptyInput, type DeathReason, type GameEvents } from '../game/types';
+import { dailyKey, dailySeed, randomSeed } from '../meta/Daily';
+import { FLAG_GROUND, FLAG_SLIDE, FLAG_WALL, GhostPlayback, GhostRecorder, type GhostFrame } from '../meta/Ghost';
+import { OnlineLeaderboard, rankOnline } from '../meta/Leaderboard';
+import type { RunStats } from '../meta/Progression';
+import { itemById, suitColors, trailColor } from '../meta/Shop';
 import { InputManager } from '../input/InputManager';
 import { PALETTE } from '../render/materials';
 import { QualityManager, type QualityProfile } from '../render/QualityManager';
 import { Renderer } from '../render/Renderer';
-import { SaveManager, type Settings } from '../save/SaveManager';
-import { UIManager, type Screen } from '../ui/UIManager';
+import { SaveManager, type GhostSave, type Settings } from '../save/SaveManager';
+import { UIManager, type BoardTab, type Screen } from '../ui/UIManager';
 import { EventBus } from './EventBus';
 import { FixedTimestep } from './FixedTimestep';
 
@@ -24,6 +30,13 @@ const DYING_TIME = 1.1;
 
 const WHITE = new THREE.Color(1, 1, 1);
 const tmpColor = new THREE.Color();
+
+/** Como é jogada a partida atual: semente, desafio diário e fantasma. */
+interface RunMode {
+  seed: number;
+  daily: string | null;
+  ghost: GhostSave | null;
+}
 
 /**
  * Orquestrador: máquina de estados (menu → playing ⇄ paused/countdown → dying → gameover),
@@ -56,6 +69,16 @@ export class GameEngine {
   private screenBeforeRotate: Screen | null = null;
   private installPrompt: InstallPromptEvent | null = null;
   private running = false;
+  private mode: RunMode = { seed: 1, daily: null, ghost: null };
+  private readonly recorder = new GhostRecorder();
+  private ghostPlay: GhostPlayback | null = null;
+  private readonly ghostFrame: GhostFrame = { x: 0, y: 0, flags: 0 };
+  private readonly ghostState = createPlayer();
+  /** Fantasma da última partida (para a revanche, se for melhor do que o guardado). */
+  private lastRun: { seed: number; daily: string | null; ghost: GhostSave | null } | null = null;
+  readonly online = new OnlineLeaderboard();
+  private readonly trail = new THREE.Color();
+  private readonly trail2 = new THREE.Color();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const settings = this.save.settings;
@@ -66,12 +89,28 @@ export class GameEngine {
       onPlay: () => this.startRun(),
       onPause: () => this.pause(),
       onResume: () => this.resume(),
-      onRestart: () => this.startRun(),
+      onRestart: () => this.startRun(this.mode.daily ? this.dailyMode() : { seed: randomSeed(), daily: null, ghost: null }),
+      onDaily: () => this.startRun(this.dailyMode()),
+      onRematch: () => this.rematch(),
+      onGhostBest: () => {
+        const g = this.save.data.bestGhost;
+        if (g) this.startRun({ seed: g.seed, daily: null, ghost: g });
+      },
+      onBuy: (id) => this.buy(id),
+      onEquip: (id) => {
+        if (this.save.equip(id)) {
+          this.applyCosmetics();
+          this.refreshData();
+        }
+      },
+      onBoard: (tab) => void this.loadBoard(tab),
       onMenu: () => this.toMenu(),
       onSettings: (patch) => this.changeSettings(patch),
       onResetRecords: () => {
         this.save.resetRecords();
-        this.ui.setRecords(this.save.data);
+        this.lastRun = null;
+        this.applyCosmetics();
+        this.refreshData();
       },
       onInstall: () => this.install(),
       onFullscreen: () => this.fullscreen(),
@@ -97,7 +136,11 @@ export class GameEngine {
     this.audio.setSfx(settings.sfx);
     this.audio.setMusic(settings.music);
     this.ui.applySettings(settings, this.quality.tier);
-    this.ui.setRecords(this.save.data);
+    this.applyAccessibility(settings);
+    this.applyCosmetics();
+    this.refreshData();
+    // A tabela online só existe quando o jogo corre como artefacto Claude; nunca bloqueia.
+    void this.online.init();
     this.ui.setFullscreenAvailable(!!document.documentElement.requestFullscreen && document.fullscreenEnabled !== false);
 
     this.bindEvents();
@@ -153,11 +196,23 @@ export class GameEngine {
 
   private updatePlaying(dt: number): void {
     const steps = this.timestep.advance(dt);
+    const sim = this.sim;
+    const p = sim.player;
     for (let i = 0; i < steps; i++) {
-      this.sim.step(this.input.takeFrame(this.frameInput));
-      if (!this.sim.alive) break;
+      sim.step(this.input.takeFrame(this.frameInput));
+      this.recorder.sample(sim.steps, p.x, p.y, this.ghostFlags());
+      if (!sim.alive) break;
     }
-    this.audio.setIntensity(this.sim.difficulty);
+    this.audio.setIntensity(sim.difficulty);
+    const biome = this.renderer.biomes.update(dt, sim.distance);
+    if (biome) this.ui.toast(biome.name, 1800);
+    const fx = sim.effects;
+    this.ui.updatePowerUps(fx.shield > 0, fx.magnet, fx.double);
+  }
+
+  private ghostFlags(): number {
+    const p = this.sim.player;
+    return (p.sliding ? FLAG_SLIDE : 0) | (p.grounded ? FLAG_GROUND : 0) | (p.wallRunning ? FLAG_WALL : 0);
   }
 
   private updateDemo(dt: number): void {
@@ -182,6 +237,9 @@ export class GameEngine {
     const visDt = frozen ? 0 : dt;
 
     r.player.update(visDt, p, x, y, pl ? pl.top : null, this.time);
+    const fx = this.sim.effects;
+    r.player.setEffects(fx.shield > 0 && p.alive, fx.magnet > 0 && p.alive, this.time);
+    this.updateGhost(visDt, a);
     r.world.update(this.sim.world, this.time);
     r.cameraCtl.update(dt, x, y, this.groundY, this.sim.speed);
     if (!frozen && p.alive) this.emitContinuous(dt, x, y);
@@ -194,6 +252,26 @@ export class GameEngine {
     }
   }
 
+  private updateGhost(dt: number, alpha: number): void {
+    const view = this.renderer.ghost;
+    const g = this.ghostPlay;
+    const f = g && this.state !== 'menu' ? g.at(this.sim.steps - 1 + alpha, this.ghostFrame) : null;
+    if (!f) {
+      view.root.visible = false;
+      return;
+    }
+    const s = this.ghostState;
+    s.alive = true;
+    s.grounded = (f.flags & FLAG_GROUND) !== 0;
+    s.sliding = (f.flags & FLAG_SLIDE) !== 0;
+    s.wallRunning = (f.flags & FLAG_WALL) !== 0;
+    s.vx = this.sim.speed;
+    s.jumpsUsed = 0;
+    s.dashing = false;
+    view.root.visible = true;
+    view.update(dt, s, f.x, f.y, null, this.time);
+  }
+
   /** Rasto néon da mochila, faíscas do slide e rasto do dash. */
   private emitContinuous(dt: number, x: number, y: number): void {
     const p = this.sim.player;
@@ -203,13 +281,13 @@ export class GameEngine {
     while (this.emitAcc >= interval) {
       this.emitAcc -= interval;
       if (p.dashing) {
-        parts.burst(x - 0.2, y + 0.9, 0, { count: 4, color: tmpColor.copy(PALETTE.cyan).multiplyScalar(1.6), speed: 3, life: 0.35, size: 0.5, zSpread: 2 });
+        parts.burst(x - 0.2, y + 0.9, 0, { count: 4, color: tmpColor.copy(this.trail).multiplyScalar(1.6), speed: 3, life: 0.35, size: 0.5, zSpread: 2 });
       } else if (p.sliding) {
         parts.burst(x - 0.3, y + 0.05, 0.2, { count: 2, color: tmpColor.copy(PALETTE.amber).multiplyScalar(1.8), speed: 6, life: 0.3, size: 0.18, angle: Math.PI * 0.85, spread: 0.6, gravity: 18 });
       }
       parts.burst(x - 0.4, y + (p.sliding ? 0.5 : 1.25), 0, {
         count: 1,
-        color: tmpColor.copy(this.time % 0.5 < 0.25 ? PALETTE.cyan : PALETTE.magenta).multiplyScalar(1.2),
+        color: tmpColor.copy(this.time % 0.5 < 0.25 ? this.trail : this.trail2).multiplyScalar(1.2),
         speed: 0.6,
         life: 0.45,
         size: 0.22,
@@ -225,12 +303,26 @@ export class GameEngine {
     this.stateT = 0;
   }
 
-  private newSeed(): number {
-    return (Math.random() * 0x7fffffff) | 0;
+  private dailyMode(): RunMode {
+    const key = dailyKey();
+    const d = this.save.data.daily;
+    return { seed: dailySeed(key), daily: key, ghost: d.key === key ? d.ghost : null };
   }
 
-  private resetWorld(): void {
-    this.sim.reset(this.newSeed());
+  private rematch(): void {
+    const last = this.lastRun;
+    if (!last) return this.startRun();
+    // Fantasma: o melhor guardado para esta semente, senão o da última partida
+    const best = this.save.data.bestGhost;
+    const daily = last.daily ? this.save.data.daily.ghost : null;
+    let ghost = last.ghost;
+    for (const g of [best, daily]) if (g && g.seed === last.seed && (!ghost || g.score > ghost.score)) ghost = g;
+    this.startRun({ seed: last.seed, daily: last.daily, ghost });
+  }
+
+  private resetWorld(seed = randomSeed()): void {
+    this.sim.reset(seed);
+    this.renderer.biomes.snap(0);
     this.timestep.reset();
     this.renderer.player.reset();
     this.renderer.particles.clear();
@@ -249,7 +341,9 @@ export class GameEngine {
     this.input.setEnabled(false);
     this.ui.setHudVisible(false);
     this.ui.setCountdown(null);
-    this.ui.setRecords(this.save.data);
+    this.refreshData();
+    this.ghostPlay = null;
+    this.mode = { seed: 1, daily: null, ghost: null };
     this.resetDemo();
     this.setState('menu');
     this.ui.show('menu');
@@ -258,9 +352,21 @@ export class GameEngine {
     this.checkOrientation();
   }
 
-  startRun(): void {
+  startRun(mode: RunMode = { seed: randomSeed(), daily: null, ghost: null }): void {
     this.audio.unlock();
-    this.resetWorld();
+    this.mode = mode;
+    this.resetWorld(mode.seed);
+    this.recorder.reset(this.sim.player.x);
+    this.recorder.sample(0, this.sim.player.x, this.sim.player.y, this.ghostFlags());
+    this.ghostPlay = null;
+    if (mode.ghost) {
+      try {
+        this.ghostPlay = new GhostPlayback(mode.ghost.data, this.sim.startX);
+      } catch {
+        this.ghostPlay = null;
+      }
+    }
+    this.ui.setMode(mode.daily ? `Desafio diário · ${mode.daily}` : mode.ghost ? `Fantasma: ${mode.ghost.score.toLocaleString('pt-PT')} pts` : null);
     this.ui.show(null);
     this.ui.setCountdown(null);
     this.ui.setHudVisible(true);
@@ -289,9 +395,18 @@ export class GameEngine {
 
   private gameOver(): void {
     const s = this.sim.score;
-    const outcome = this.save.recordRun({ score: s.total, distance: s.distance, credits: s.credits });
+    const st = this.sim.stats;
+    const stats: RunStats = {
+      distance: s.distance, score: s.total, credits: s.credits, jumps: st.jumps, doubleJumps: st.doubleJumps, slides: st.slides,
+      dashes: st.dashes, drones: st.drones, wallRuns: st.wallRuns, powerUps: st.powerUps, crumbles: st.crumbles,
+      maxCombo: s.maxCombo, daily: !!this.mode.daily,
+    };
+    const ghost = this.recorder.length > 1 ? this.recorder.encode() : null;
+    const outcome = this.save.recordFullRun({ stats, seed: this.mode.seed, dailyKey: this.mode.daily, ghost, date: dailyKey() });
+    this.lastRun = { seed: this.mode.seed, daily: this.mode.daily, ghost: ghost ? { seed: this.mode.seed, score: Math.floor(s.total), data: ghost } : null };
+    void this.online.submit({ score: s.total, distance: s.distance, dailyKey: this.mode.daily });
     this.ui.setHudVisible(false);
-    this.ui.setRecords(this.save.data);
+    this.refreshData();
     this.ui.showGameOver({
       score: s.total,
       distance: s.distance,
@@ -302,6 +417,13 @@ export class GameEngine {
       newBestDistance: outcome.newBestDistance,
       bestScore: this.save.data.bestScore,
       bestDistance: this.save.data.bestDistance,
+      daily: !!this.mode.daily,
+      ghost: !!this.mode.ghost,
+      earned: outcome.earned,
+      missions: outcome.progress.completed.map((m) => `${m.text} (+${m.reward})`),
+      achievements: outcome.progress.unlocked.map((a) => `${a.name} (+${a.reward})`),
+      newDailyBest: outcome.newDailyBest,
+      localRank: outcome.localRank,
     });
     this.setState('gameover');
     this.audio.setMusicMood(0.15);
@@ -371,6 +493,29 @@ export class GameEngine {
         this.setState('dying');
       }
     });
+    this.events.on('powerUp', (e) => {
+      const col = e.kind === 'magnet' ? PALETTE.red : e.kind === 'shield' ? PALETTE.cyan : PALETTE.lime;
+      parts.burst(e.x, e.y, 0, { count: 30, color: c(col, 2), speed: 7, life: 0.5, size: 0.3 });
+      sfx('powerUp');
+      if (live()) this.ui.toast(e.kind === 'magnet' ? 'Íman!' : e.kind === 'shield' ? 'Escudo!' : 'Créditos x2!');
+      this.haptic(12);
+    });
+    this.events.on('shieldBreak', (e) => {
+      parts.burst(e.x, e.y, 0, { count: 50, color: c(PALETTE.cyan, 2.2), speed: 9, life: 0.6, size: 0.3 });
+      this.renderer.cameraCtl.shake(0.3);
+      sfx('shieldBreak');
+      if (live()) this.ui.toast('Escudo destruído');
+      this.haptic([20, 30, 20]);
+    });
+    this.events.on('wallRun', (e) => {
+      parts.burst(e.x, e.y + 0.9, -1.2, { count: 16, color: c(PALETTE.cyan, 1.8), speed: 4, life: 0.4, size: 0.22 });
+      sfx('wallRun');
+      this.haptic(8);
+    });
+    this.events.on('crumble', (e) => {
+      parts.burst(e.x, e.y, 0, { count: 14, color: c(PALETTE.amber, 1.4), speed: 3, life: 0.6, size: 0.25, angle: -Math.PI / 2, spread: 1.6, gravity: 12 });
+      sfx('crumble');
+    });
     this.events.on('milestone', (e) => {
       if (!live()) return;
       this.ui.toast(`${e.distance.toLocaleString('pt-PT')} m`);
@@ -389,9 +534,56 @@ export class GameEngine {
 
   // ---------------------------------------------------------------- definições e janela
 
+  /** Dados guardados → menu, loja, missões. */
+  private refreshData(): void {
+    this.ui.setData(this.save.data, dailyKey());
+  }
+
+  private applyCosmetics(): void {
+    const d = this.save.data;
+    this.renderer.player.setSuit(suitColors(d));
+    this.trail.set(trailColor(d));
+    this.trail2.set(suitColors(d).scarf);
+  }
+
+  private applyAccessibility(s: Settings): void {
+    this.renderer.cameraCtl.shakeEnabled = !s.reduceMotion;
+    this.renderer.world.reduceFlashes = s.reduceMotion;
+    this.renderer.setHighContrast(s.highContrast);
+    this.input.leftHanded = s.leftHanded;
+  }
+
+  private buy(id: string): void {
+    const item = itemById(id);
+    const { result, bonus } = this.save.buy(id);
+    if (result === 'ok') {
+      this.audio.play('buy');
+      this.applyCosmetics();
+      this.ui.toast(bonus > 0 ? `${item?.name ?? ''} comprado! +${bonus} (conquista)` : `${item?.name ?? ''} comprado!`, 1800);
+    } else if (result === 'funds') {
+      this.ui.toast(`Faltam ${((item?.price ?? 0) - this.save.data.wallet).toLocaleString('pt-PT')} créditos`, 1800);
+    }
+    this.refreshData();
+  }
+
+  private async loadBoard(tab: BoardTab): Promise<void> {
+    if (tab === 'local') return;
+    const list = await this.online.fetch();
+    if (this.ui.board !== tab) return; // o utilizador já mudou de separador
+    if (!list) {
+      this.ui.showBoardMessage(
+        'Tabela online indisponível.',
+        'A tabela partilhada funciona quando o jogo é aberto como artefacto no Claude, com sessão iniciada. Os recordes locais continuam guardados neste aparelho.',
+      );
+      return;
+    }
+    this.ui.showOnlineBoard(rankOnline(list, tab === 'daily' ? 'daily' : 'all', dailyKey()), tab === 'daily');
+  }
+
   private changeSettings(patch: Partial<Settings>): void {
     this.save.updateSettings(patch);
     const s = this.save.settings;
+    this.applyAccessibility(s);
     if (patch.quality) this.quality.setMode(patch.quality);
     if (patch.sfx !== undefined) this.audio.setSfx(s.sfx);
     if (patch.music !== undefined) this.audio.setMusic(s.music);

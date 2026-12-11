@@ -5,7 +5,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { CameraController } from './CameraController';
 import { CityBackground } from './CityBackground';
-import { PALETTE, timeUniform } from './materials';
+import { BiomeManager } from './Biomes';
+import { PALETTE, fogUniforms, timeUniform } from './materials';
 import { ParticleSystem } from './ParticleSystem';
 import { PlayerView } from './PlayerView';
 import type { QualityProfile } from './QualityManager';
@@ -66,6 +67,9 @@ export class Renderer {
   readonly city = new CityBackground();
   readonly world = new WorldView();
   readonly player = new PlayerView();
+  /** Fantasma da melhor corrida (desafio diário / revanche). */
+  readonly ghost = new PlayerView({ ghost: true });
+  readonly biomes: BiomeManager;
   readonly particles = new ParticleSystem(1400);
   private readonly rain = createRain(420);
   private composer: EffectComposer;
@@ -83,12 +87,19 @@ export class Renderer {
 
     const amb = new THREE.HemisphereLight('#7f6bff', '#1a0630', 1.6);
     const key = new THREE.DirectionalLight('#ff6be0', 1.4);
+    this.biomes = new BiomeManager({
+      sky0: PALETTE.sky0, sky1: PALETTE.sky1, sky2: PALETTE.sky2,
+      fog: fogUniforms.uFogColor.value,
+      light: key.color,
+      setEdges: (a, b) => this.world.setEdgeColors(a, b),
+      setClear: (c) => this.gl.setClearColor(c, 1),
+    });
     key.position.set(-6, 10, 8);
     const rim = new THREE.DirectionalLight('#28e8ff', 1.2);
     rim.position.set(8, 3, 6);
     this.scene.add(amb, key, rim);
 
-    this.scene.add(this.city.group, this.world.group, this.player.root, this.player.shadowMesh, this.particles.points, this.rain);
+    this.scene.add(this.city.group, this.world.group, this.player.root, this.player.shadowMesh, this.ghost.root, this.particles.points, this.rain);
 
     const cam = this.cameraCtl.camera;
     this.composer = new EffectComposer(this.gl);
@@ -97,12 +108,13 @@ export class Renderer {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
+    this.ghost.root.visible = false;
     this.applyProfile(profile);
   }
 
   applyProfile(p: QualityProfile): void {
     this.profile = p;
-    this.rain.visible = p.rain;
+    this.rain.visible = p.rain && !this.highContrast;
     this.city.setDetail(p.details);
     this.particles.density = p.particleDensity;
     this.resize(this.width, this.height, true);
@@ -137,6 +149,13 @@ export class Renderer {
     this.particles.setScale((this.height * this.gl.getPixelRatio()) / c.visibleHeight);
     this.particles.update(dt);
   }
+
+  /** Alto contraste: sem chuva nem bloom, para destacar perigos e plataformas. */
+  setHighContrast(on: boolean): void {
+    this.highContrast = on;
+    this.rain.visible = this.profile.rain && !on;
+  }
+  private highContrast = false;
 
   render(): void {
     if (this.profile.bloom) this.composer.render();

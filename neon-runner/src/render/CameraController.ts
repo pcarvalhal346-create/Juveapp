@@ -47,7 +47,11 @@ export class CameraController {
     c.updateProjectionMatrix();
   }
 
+  /** Acessibilidade: desliga o tremor da câmara. */
+  shakeEnabled = true;
+
   shake(amount: number): void {
+    if (!this.shakeEnabled) return;
     this.shakeAmt = Math.max(this.shakeAmt, amount);
   }
 

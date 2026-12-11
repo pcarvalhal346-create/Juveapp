@@ -24,7 +24,7 @@
 | ObjectPool | `src/core/ObjectPool.ts` | Reutilização de objetos sem GC |
 | Random | `src/core/Random.ts` | RNG Mulberry32 com semente |
 | PlayerController | `src/game/PlayerController.ts` | Corrida automática, salto variável, salto duplo, coyote time, buffer de salto, slide, fast-fall, dash com cooldown |
-| PhysicsSystem | `src/game/PhysicsSystem.ts` | Integração (gravidade, velocidade), apoio em plataformas, queda em precipícios |
+| PhysicsSystem | `src/game/PhysicsSystem.ts` | Integração (gravidade, velocidade), apoio em plataformas, queda em precipícios, wall-run, ativação das plataformas instáveis |
 | CollisionSystem | `src/game/CollisionSystem.ts` | AABB jogador × plataformas / perigos / créditos (aterragem por varrimento, choque lateral) |
 | WorldGenerator | `src/game/WorldGenerator.ts` | Geração procedural por padrões com **garantia de percurso possível** (alcance calculado com a física real) |
 | ObstacleManager | `src/game/ObstacleManager.ts` | Ciclo de vida das entidades do mundo (ativar, animar drones, recolher, reciclar) |
@@ -36,7 +36,13 @@
 | ParticleSystem | `src/render/ParticleSystem.ts` | Um único `THREE.Points` com pool de partículas e shader próprio |
 | AudioManager | `src/audio/AudioManager.ts` | SFX e música sintetizados em WebAudio (sem ficheiros) |
 | UIManager | `src/ui/UIManager.ts` | HUD, menus, pausa, game over, definições, aviso de orientação |
-| SaveManager | `src/save/SaveManager.ts` | Recordes e definições em `localStorage`, com versão de esquema e tolerância a falhas |
+| SaveManager | `src/save/SaveManager.ts` | Recordes, carteira, compras, missões, fantasmas e definições em `localStorage` (esquema v2, migra a v1) |
+| Progression | `src/meta/Progression.ts` | Missões rotativas por nível, conquistas, estatísticas totais |
+| Shop | `src/meta/Shop.ts` | Catálogo de cosméticos, compra e equipamento |
+| Daily | `src/meta/Daily.ts` | Semente do desafio diário (hash da data local) |
+| Ghost | `src/meta/Ghost.ts` | Gravação compacta (20 Hz, 4 bytes/frame, base64) e reprodução interpolada |
+| Leaderboard | `src/meta/Leaderboard.ts` | Top 10 local; tabela online via `claude.use('db')` + `use('user')` quando corre como artefacto |
+| BiomeManager | `src/render/Biomes.ts` | Paletas por distância (céu, nevoeiro, arestas, luz) com transição suave |
 
 ## Fluxo de um frame
 
@@ -89,6 +95,7 @@ neon-runner/
 │  │                          ParticleSystem, QualityManager, textures
 │  ├─ audio/                  AudioManager
 │  ├─ ui/                     UIManager, styles.css
+│  ├─ meta/                   Progression, Shop, Daily, Ghost, Leaderboard
 │  ├─ save/                   SaveManager
 │  └─ pwa/                    registo do service worker
 ├─ sw/sw-template.js          service worker (precache injetado no build)

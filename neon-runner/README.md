@@ -4,6 +4,12 @@ Endless runner cyberpunk em 2.5D, pensado primeiro para telemóvel. Corres sozin
 cidade néon à noite: saltas (com altura variável), fazes salto duplo, deslizas e usas o dash para passar
 precipícios, barreiras, lasers e drones, enquanto recolhes créditos.
 
+Tem também **power-ups** (escudo, íman, x2), **wall-run** sobre precipícios largos, plataformas que caem,
+drones de patrulha, **5 biomas** que mudam a cada 1000 m, **loja** de fatos e rastos, **missões e
+conquistas**, **desafio diário** com a mesma semente para todos, **fantasma** da melhor corrida
+(revanche), **recordes** locais e online, e opções de **acessibilidade** (menos flashes e tremor, alto
+contraste, modo canhoto).
+
 Feito com **Three.js + TypeScript + Vite**. Não usa assets externos: os modelos, texturas, céu, cidade,
 efeitos sonoros e música são todos gerados em código.
 
@@ -20,6 +26,13 @@ efeitos sonoros e música são todos gerados em código.
 * Créditos seguidos aumentam o **combo** (até x4).
 * A velocidade sobe de 10 para 23 m/s com a distância e a dificuldade cresce até aos ~3,2 km.
 * O jogo pausa sozinho quando mudas de app; ao continuar há uma contagem de 3 s.
+* **Wall-run**: salta contra um painel azul sobre um precipício largo e corres pela parede; o salto
+  duplo volta. **Plataformas âmbar** caem pouco depois de as pisares.
+* **Power-ups**: escudo (aguenta um golpe), íman (puxa créditos), x2 (créditos a dobrar).
+* Os créditos vão para a **carteira** e compram fatos e rastos na **Loja**. As **Missões** dão créditos extra.
+* **Desafio diário**: o mesmo percurso para todos nesse dia. **Revanche** repete a semente com o teu fantasma.
+* **Recordes**: top 10 neste aparelho; quando aberto como artefacto Claude, também uma tabela partilhada
+  (geral e do dia) com os nomes dos jogadores.
 
 ## Desenvolvimento
 
@@ -83,10 +96,11 @@ src/
             ObstacleManager, Difficulty, Score, Simulation, AutoPilot
   input/    InputManager (teclado, multitouch, gestos, gamepad)
   render/   Renderer, CameraController, PlayerView, WorldView, CityBackground, ParticleSystem,
-            QualityManager, materials (shaders)
+            QualityManager, Biomes, materials (shaders)
   audio/    AudioManager (WebAudio sintetizado)
+  meta/     Progression (missões, conquistas), Shop, Daily, Ghost, Leaderboard
   ui/       UIManager + styles.css
-  save/     SaveManager (localStorage com validação)
+  save/     SaveManager (localStorage com validação e migração v1 → v2)
   pwa/      registo do service worker
 sw/         modelo do service worker (o build injeta a lista de ficheiros)
 tests/      testes Vitest
@@ -109,13 +123,17 @@ Pontos-chave:
 
 ## Testes
 
-`npm test` corre 58 testes:
+`npm test` corre 82 testes:
 
 * núcleo: passo fixo, eventos, pools, RNG;
 * jogador: salto variável, salto duplo, coyote time, buffer de salto, slide, queda rápida, dash e cooldown;
 * mundo: alcance dos saltos, restrições do gerador em 8 sementes × 6 km, determinismo, colisões, créditos,
   dash contra drones;
-* bot: 7 mundos completos sem dash (até à dificuldade máxima);
+* bot: 7 mundos completos sem dash (até à dificuldade máxima), já com wall-run, plataformas que caem e
+  drones de patrulha (o bot prevê a posição exata de cada drone e a queda das plataformas);
+* mecânicas: wall-run, plataformas instáveis, patrulha, escudo, íman, x2, estatísticas da partida;
+* meta: missões, conquistas, loja, semente diária, fantasma (gravação e reprodução), recordes local e
+  online, migração da gravação v1 → v2;
 * input (multitouch, toques rápidos), gravação (dados corrompidos, sem armazenamento), qualidade adaptativa.
 
 ## Próximos passos sugeridos

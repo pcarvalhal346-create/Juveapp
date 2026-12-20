@@ -40,6 +40,8 @@ export interface GameEvents {
   waveClear: { wave: number; bonus: number };
   pickup: { ammo: number; at: V3 };
   jump: Record<string, never>;
+  mantle: Record<string, never>;
+  botReload: { botId: number };
   land: { speed: number };
   step: { sprint: boolean };
   death: { killer: number };

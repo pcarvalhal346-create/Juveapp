@@ -80,7 +80,7 @@ export class UI {
     const q = $<HTMLSelectElement>('s-quality');
     q.value = s.quality;
     q.addEventListener('change', () => { s.quality = q.value as Settings['quality']; this.onSettings(s); });
-    const check = (id: string, key: 'invertY' | 'showFps' | 'haptics') => {
+    const check = (id: string, key: 'invertY' | 'showFps' | 'haptics' | 'aimAssist' | 'dynRes') => {
       const el = $<HTMLInputElement>(id);
       el.checked = s[key];
       el.addEventListener('change', () => { s[key] = el.checked; this.onSettings(s); });
@@ -88,6 +88,8 @@ export class UI {
     check('s-invert', 'invertY');
     check('s-fps', 'showFps');
     check('s-haptics', 'haptics');
+    check('s-assist', 'aimAssist');
+    check('s-dynres', 'dynRes');
   }
 
   private set(id: string, v: string, prop: 'text' | 'html' = 'text'): void {
@@ -202,7 +204,9 @@ export class UI {
 
     // Mensagens
     let msg = '', warn = false;
+    const scopedNow = def.kind === 'sniper' && p.ads > 0.9;
     if (ws.reloading > 0) msg = 'A RECARREGAR…';
+    else if (scopedNow && !document.body.classList.contains('touch')) msg = p.holding ? 'A SUSTER A RESPIRAÇÃO' : p.breath < 0.5 ? 'SEM FÔLEGO' : 'SHIFT · SUSTER A RESPIRAÇÃO';
     else if (ws.ammo === 0 && ws.reserve === 0) { msg = 'SEM MUNIÇÃO — TROCA DE ARMA'; warn = true; }
     else if (ws.ammo <= Math.ceil(def.mag * 0.25)) { msg = 'RECARREGA'; warn = ws.ammo === 0; }
     if (this.cache.get('prompt') !== msg + warn) {

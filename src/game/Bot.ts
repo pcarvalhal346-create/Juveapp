@@ -31,13 +31,17 @@ export interface Bot {
   /** Morreu de tiro na cabeça / explosão (para a animação). */
   headKill: boolean;
   stuckT: number;
+  /** Balas no carregador, recarga em curso e atordoamento depois de levar um tiro. */
+  mag: number;
+  reloadT: number;
+  flinch: number;
 }
 
 export function makeBot(id: number, x: number, y: number, z: number): Bot {
   return {
     id, body: makeBody(x, y, z, BOT.width, BOT.height), yaw: 0, pitch: 0, health: BOT.health, alive: true, state: 'hunt',
     deathT: 0, seeT: 0, canSee: false, losT: 0, burst: 0, fireT: 0, strafe: 1, strafeT: 0, jumpCd: 0,
-    lastX: x, lastZ: z, walk: 0, shotT: 10, headKill: false, stuckT: 0,
+    lastX: x, lastZ: z, walk: 0, shotT: 10, headKill: false, stuckT: 0, mag: BOT.mag, reloadT: 0, flinch: 0,
   };
 }
 

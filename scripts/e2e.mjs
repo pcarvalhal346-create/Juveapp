@@ -58,9 +58,16 @@ async function run(name, ctxOpts, touch) {
   check(st.tri > 10000, `${name}: mundo desenhado (${st.tri} triângulos)`);
   await page.screenshot({ path: `${out}/${name}-play.png` });
   // Mira com a arma (ADS) e granada
-  await page.evaluate(() => { const g = window.__game.game; g.player.ads = 1; });
-  await page.waitForTimeout(100);
-  await page.screenshot({ path: `${out}/${name}-ads.png` });
+  // Mira (ADS) pelo input real, para todas as armas
+  for (const w of [0, 2]) {
+    await page.evaluate((w) => { const e = window.__game; e.game.player.current = w; e.input.mouseAds = true; }, w);
+    await page.waitForTimeout(700);
+    const ads = await page.evaluate(() => window.__game.game.player.ads);
+    check(ads === 1, `${name}: mira estável na arma ${w} (ads=${ads})`);
+    await page.screenshot({ path: `${out}/${name}-ads${w}.png` });
+  }
+  await page.evaluate(() => { const e = window.__game; e.input.mouseAds = false; e.game.player.current = 0; });
+  await page.waitForTimeout(400);
   // Olhar para um inimigo e capturar
   await page.evaluate(() => {
     const g = window.__game.game, p = g.player, b = g.bots.find((x) => x.alive);
@@ -71,6 +78,29 @@ async function run(name, ctxOpts, touch) {
   });
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${out}/${name}-enemy.png` });
+  if (touch) {
+    // Assistência de mira: com o inimigo ligeiramente fora do centro, MIRA puxa a vista para ele
+    const err = () => page.evaluate(() => {
+      const g = window.__game.game, p = g.player, b = g.bots.find((x) => x.alive), e = g.eyePos();
+      const ty = Math.atan2(-(b.body.x - e.x), -(b.body.z - e.z));
+      return Math.abs(Math.atan2(Math.sin(ty - p.yaw), Math.cos(ty - p.yaw)));
+    });
+    await page.evaluate(() => {
+      // Fixa o inimigo 9 m à frente, 0.12 rad para o lado, durante o teste
+      const g = window.__game.game, p = g.player, b = g.bots.find((x) => x.alive);
+      const a = p.yaw + 0.12, px = p.body.x - Math.sin(a) * 9, pz = p.body.z - Math.cos(a) * 9;
+      const pin = () => { b.body.x = px; b.body.z = pz; b.body.y = p.body.y; b.body.vx = b.body.vz = 0; if (!window.__unpin) requestAnimationFrame(pin); };
+      pin();
+    });
+    await page.waitForTimeout(400);
+    const before = await err();
+    await page.tap('#t-ads');
+    await page.waitForTimeout(700);
+    const after = await err();
+    check(after < before * 0.5, `${name}: assistência de mira (${before.toFixed(3)} → ${after.toFixed(3)} rad)`);
+    await page.tap('#t-ads');
+    await page.evaluate(() => { window.__unpin = true; });
+  }
   // Granada
   await page.evaluate(() => { const g = window.__game.game, p = g.player; g.explode(p.body.x - Math.sin(p.yaw) * 7, p.body.y + 0.5, p.body.z - Math.cos(p.yaw) * 7); });
   await page.waitForTimeout(250);

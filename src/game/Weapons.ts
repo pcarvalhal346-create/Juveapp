@@ -33,22 +33,22 @@ export const WEAPONS: readonly WeaponDef[] = [
   {
     id: 'ar', name: 'VK-7 Vanguard', kind: 'rifle', auto: true, rpm: 640, damage: 26, headMult: 1.9, pellets: 1,
     falloff: [28, 60], mag: 30, reserve: 150, reload: 2.1, hipSpread: 0.04, adsSpread: 0.004, moveSpread: 0.03,
-    recoilUp: 0.011, recoilSide: 0.006, zoom: 1.35, adsTime: 0.22, blockDamage: 14, range: 140,
+    recoilUp: 0.011, recoilSide: 0.006, zoom: 1.6, adsTime: 0.22, blockDamage: 14, range: 140,
   },
   {
     id: 'shotgun', name: 'KS-12 Breacher', kind: 'shotgun', auto: false, rpm: 75, damage: 15, headMult: 1.4, pellets: 9,
     falloff: [8, 20], mag: 6, reserve: 30, reload: 2.6, hipSpread: 0.075, adsSpread: 0.055, moveSpread: 0.01,
-    recoilUp: 0.06, recoilSide: 0.015, zoom: 1.15, adsTime: 0.2, blockDamage: 18, range: 45,
+    recoilUp: 0.06, recoilSide: 0.015, zoom: 1.25, adsTime: 0.2, blockDamage: 18, range: 45,
   },
   {
     id: 'sniper', name: 'LR-50 Longshot', kind: 'sniper', auto: false, rpm: 48, damage: 110, headMult: 2.5, pellets: 1,
     falloff: [200, 300], mag: 5, reserve: 25, reload: 3.0, hipSpread: 0.09, adsSpread: 0.0, moveSpread: 0.06,
-    recoilUp: 0.085, recoilSide: 0.01, zoom: 4, adsTime: 0.34, blockDamage: 60, range: 220,
+    recoilUp: 0.085, recoilSide: 0.01, zoom: 5, adsTime: 0.34, blockDamage: 60, range: 220,
   },
   {
     id: 'pistol', name: 'P-9 Sidearm', kind: 'pistol', auto: false, rpm: 420, damage: 30, headMult: 1.8, pellets: 1,
     falloff: [15, 40], mag: 12, reserve: 60, reload: 1.4, hipSpread: 0.03, adsSpread: 0.006, moveSpread: 0.015,
-    recoilUp: 0.025, recoilSide: 0.008, zoom: 1.25, adsTime: 0.14, blockDamage: 10, range: 90,
+    recoilUp: 0.025, recoilSide: 0.008, zoom: 1.45, adsTime: 0.14, blockDamage: 10, range: 90,
   },
 ];
 

@@ -5,7 +5,7 @@
  */
 export type Sound =
   | 'ar' | 'shotgun' | 'sniper' | 'pistol' | 'hit' | 'headshot' | 'kill' | 'reload' | 'reloaded' | 'empty'
-  | 'switch' | 'step' | 'jump' | 'land' | 'hurt' | 'wave' | 'waveClear' | 'pickup' | 'throw' | 'click';
+  | 'switch' | 'step' | 'jump' | 'land' | 'hurt' | 'wave' | 'waveClear' | 'pickup' | 'throw' | 'click' | 'heartbeat' | 'mantle';
 
 export class Audio {
   private ctx: AudioContext | null = null;
@@ -29,6 +29,18 @@ export class Audio {
       this.master.connect(comp).connect(this.ctx.destination);
       this.sfx = this.ctx.createGain();
       this.sfx.connect(this.master);
+      // Eco de cidade: resposta de impulso gerada (ruído com decaimento), mistura discreta
+      const rate = this.ctx.sampleRate;
+      const ir = this.ctx.createBuffer(2, Math.floor(rate * 1.3), rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3.2 * (i < rate * 0.012 ? 0 : 1);
+      }
+      const verb = this.ctx.createConvolver();
+      verb.buffer = ir;
+      const wet = this.ctx.createGain();
+      wet.gain.value = 0.22;
+      this.sfx.connect(verb).connect(wet).connect(this.master);
       const len = this.ctx.sampleRate * 1.5;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -163,6 +175,14 @@ export class Audio {
       case 'pickup': this.tone(t, 700, 1100, 0.1, 0.15, 'triangle', d); break;
       case 'throw': this.noiseHit(t, 0.15, 900, 0.15, 'bandpass', d, 2); break;
       case 'click': this.tone(t, 1000, 900, 0.04, 0.08, 'square', d); break;
+      case 'heartbeat':
+        this.tone(t, 62, 40, 0.14, 0.55, 'sine', d);
+        this.tone(t + 0.17, 58, 38, 0.16, 0.4, 'sine', d);
+        break;
+      case 'mantle':
+        this.noiseHit(t, 0.1, 900, 0.18, 'bandpass', d, 1.5);
+        this.noiseHit(t + 0.12, 0.12, 500, 0.22, 'lowpass', d);
+        break;
     }
   }
 

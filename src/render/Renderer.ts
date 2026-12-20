@@ -45,6 +45,8 @@ export class Renderer {
   private width = 1;
   private height = 1;
   private shakeT = 0;
+  /** Escala de resolução (resolução dinâmica), 0.5–1. */
+  resScale = 1;
 
   constructor(canvas: HTMLCanvasElement, quality: Quality) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: QUALITY[quality].antialias, powerPreference: 'high-performance', stencil: false });
@@ -110,12 +112,19 @@ export class Renderer {
     if (!force && w === this.width && h === this.height) return;
     this.width = Math.max(1, w);
     this.height = Math.max(1, h);
-    const pr = Math.min(window.devicePixelRatio || 1, QUALITY[this.quality].pixelRatio);
+    const pr = Math.min(window.devicePixelRatio || 1, QUALITY[this.quality].pixelRatio) * this.resScale;
     this.gl.setPixelRatio(pr);
     this.gl.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
     this.view.setAspect(this.width / this.height);
+  }
+
+  setResScale(s: number): void {
+    const v = Math.min(1, Math.max(0.5, s));
+    if (Math.abs(v - this.resScale) < 0.01) return;
+    this.resScale = v;
+    this.resize(this.width, this.height, true);
   }
 
   shake(amount: number): void {

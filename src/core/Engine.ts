@@ -47,6 +47,15 @@ export class Engine {
   private debrisBudget = 0;
   private gameSeed = 1;
   private record = false;
+  /** Assistência de mira (toque): arrasto ao fazer mira. */
+  private prevAds = 0;
+  private snapT = 0;
+  private snapBot = -1;
+  /** Resolução dinâmica. */
+  private perfT = 0;
+  private perfFrames = 0;
+  private perfGood = 0;
+  private heartT = 0;
 
   constructor() {
     this.canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -121,6 +130,63 @@ export class Engine {
   private applySettings(s: Settings): void {
     this.audio.setVolume(s.volume);
     this.renderer.applyQuality(s.quality);
+    if (!s.dynRes) this.renderer.setResScale(1);
+  }
+
+  /** Ajusta a resolução para manter ~60 fps (avaliado a cada segundo). */
+  private dynamicResolution(dt: number): void {
+    if (!this.save.settings.dynRes) return;
+    this.perfT += dt;
+    this.perfFrames++;
+    if (this.perfT < 1) return;
+    const fps = this.perfFrames / this.perfT;
+    this.perfT = 0;
+    this.perfFrames = 0;
+    const r = this.renderer;
+    if (fps < 47) { r.setResScale(r.resScale - 0.1); this.perfGood = 0; }
+    else if (fps > 57 && ++this.perfGood >= 3) { r.setResScale(r.resScale + 0.05); this.perfGood = 0; }
+  }
+
+  /**
+   * Assistência de mira no telemóvel, como nos FPS móveis: a vista abranda sobre um inimigo e,
+   * ao começar a fazer mira, puxa suavemente para o inimigo visível mais perto do centro.
+   */
+  private aimAssist(dt: number): number {
+    const g = this.game, p = g.player;
+    if (!this.touch || !this.save.settings.aimAssist) return 1;
+    const e = g.eyePos();
+    const started = p.ads > 0 && this.prevAds === 0;
+    this.prevAds = p.ads;
+    if (started) {
+      let best = 0.22, id = -1;
+      for (const b of g.bots) {
+        if (!b.alive || !b.canSee) continue;
+        const [ey, ep] = this.anglesTo(e, b.body.x, b.body.y + 1.1, b.body.z);
+        const d = Math.hypot(b.body.x - e.x, b.body.z - e.z);
+        const err = Math.hypot(wrap(ey - p.yaw), ep - p.pitch);
+        if (d < 45 && err < best) { best = err; id = b.id; }
+      }
+      if (id >= 0) { this.snapBot = id; this.snapT = 0.22; }
+    }
+    if (this.snapT > 0) {
+      this.snapT -= dt;
+      const b = g.bots.find((x) => x.id === this.snapBot && x.alive);
+      if (b && p.ads > 0) {
+        const [ty, tp] = this.anglesTo(e, b.body.x, b.body.y + 1.1, b.body.z);
+        const k = Math.min(1, dt / 0.22) * 0.9;
+        p.yaw += wrap(ty - p.yaw) * k;
+        p.pitch += (tp - p.pitch) * k;
+      } else this.snapT = 0;
+    }
+    // Abrandar sobre um inimigo
+    const cp = Math.cos(p.pitch);
+    const tr = g.traceShot(e, -Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp, 80);
+    return tr.bot ? 0.5 : 1;
+  }
+
+  private anglesTo(e: V3, x: number, y: number, z: number): [number, number] {
+    const dx = x - e.x, dy = y - e.y, dz = z - e.z;
+    return [Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))];
   }
 
   private onResize(): void {
@@ -260,8 +326,16 @@ export class Engine {
         this.renderer.shake(kind === 'sniper' ? 0.35 : kind === 'shotgun' ? 0.3 : 0.08);
         if (kind !== 'rifle') this.vibrate(18);
       }
+      const first = !(s.weapon === this.lastShotWeapon && this.game.stats.time === this.lastShotTime);
       this.lastShotWeapon = s.weapon;
       this.lastShotTime = this.game.stats.time;
+      if (first && kind !== 'shotgun' && this.game.player.ads < 0.5) {
+        // Cartucho ejetado para a direita
+        const p = this.game.player, e = this.game.eyePos();
+        const fx0 = -Math.sin(p.yaw), fz0 = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+        fx.burst(e.x + fx0 * 0.45 + rx * 0.2, e.y - 0.12, e.z + fz0 * 0.45 + rz * 0.2,
+          { count: 1, color: tmpColor.set('#d8ad3e'), speed: 3, life: 0.7, size: 0.035, gravity: 16, dir: { x: rx, y: 0.9, z: rz }, spread: 0.3 });
+      }
       const m = this.muzzle();
       if (Math.random() < (kind === 'shotgun' ? 0.35 : 0.7)) fx.tracer(m.x, m.y, m.z, s.to.x, s.to.y, s.to.z, tmpColor.set('#ffd58a'), 0.05);
       const n = s.normal;
@@ -351,6 +425,7 @@ export class Engine {
     ev.on('step', () => this.audio.play('step'));
     ev.on('jump', () => this.audio.play('jump'));
     ev.on('land', () => { this.audio.play('land'); this.renderer.shake(0.12); });
+    ev.on('mantle', () => { this.audio.play('mantle'); this.renderer.shake(0.1); });
   }
 
   private lastShotWeapon = '';
@@ -376,7 +451,7 @@ export class Engine {
         const look = this.input.takeLook();
         lookDX = look.dx; lookDY = look.dy;
         const zoom = 1 + (g.weapon.def.zoom - 1) * p.ads;
-        const k = (this.touch ? TOUCH_K * s.touchSens : MOUSE_K * s.sens) / zoom ** 0.85;
+        const k = (this.touch ? TOUCH_K * s.touchSens : MOUSE_K * s.sens) / zoom ** 0.85 * this.aimAssist(dt);
         p.yaw -= look.dx * k;
         p.pitch -= look.dy * k * (s.invertY ? -1 : 1);
         p.pitch = Math.max(-1.5, Math.min(1.5, p.pitch));
@@ -393,6 +468,12 @@ export class Engine {
         steps++;
       }
       if (steps === SIM.maxSteps) this.acc = 0;
+      // Batimento cardíaco com pouca vida
+      if (this.state === 'playing' && p.health < 35) {
+        this.heartT -= dt;
+        if (this.heartT <= 0) { this.audio.play('heartbeat'); this.heartT = 0.85; }
+      } else this.heartT = 0;
+      if (this.state === 'playing') this.dynamicResolution(dt);
       if (this.state === 'dying') {
         this.deathT += dt;
         if (this.deathT > 2.2) this.gameOver();
@@ -416,8 +497,9 @@ export class Engine {
       cam.x = this.prevEye.x + (this.curEye.x - this.prevEye.x) * a;
       cam.y = this.prevEye.y + (this.curEye.y - this.prevEye.y) * a;
       cam.z = this.prevEye.z + (this.curEye.z - this.prevEye.z) * a;
-      cam.yaw = p.yaw;
-      cam.pitch = p.pitch;
+      const off = g.aimOffset();
+      cam.yaw = p.yaw + off.yaw;
+      cam.pitch = p.pitch + off.pitch;
       // Inclinação ligeira ao andar de lado
       this.roll += (-this.inp.moveX * 0.018 * (1 - p.ads) - this.roll) * Math.min(1, dt * 8);
       cam.roll = this.roll;
@@ -456,4 +538,9 @@ export class Engine {
     const aspect = Math.max(1, window.innerWidth / Math.max(1, window.innerHeight));
     return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(h) / 2) / aspect));
   }
+}
+
+/** Diferença de ângulos em [-π, π]. */
+function wrap(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
 }

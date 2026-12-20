@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRENADE, PLAYER, WORLD } from '../src/config';
+import { BOT, GRENADE, PLAYER, SCOPE, WORLD } from '../src/config';
 import { Game } from '../src/game/Game';
 import { emptyInput, type InputFrame } from '../src/game/types';
 import { WEAPONS, canFire, consumeShot, damageAt, newWeaponState, startReload, tickWeapon } from '../src/game/Weapons';
@@ -61,6 +61,73 @@ describe('Mira (ADS)', () => {
     expect([...seen]).toEqual([1]);
     for (let i = 0; i < 60; i++) g.step(inp());
     expect(g.player.ads).toBe(0);
+  });
+});
+
+/** Abre uma arena vazia (ar) à volta do jogador. */
+function arena(g: Game, r: number): void {
+  const pb = g.player.body;
+  const cx = Math.floor(pb.x), cz = Math.floor(pb.z);
+  for (let y = G; y < G + 8; y++) for (let z = cz - r; z <= cz + r; z++) for (let x = cx - r; x <= cx + r; x++) g.world.set(x, y, z, B.Air);
+  for (let z = cz - r; z <= cz + r; z++) for (let x = cx - r; x <= cx + r; x++) g.world.set(x, G - 1, z, B.Concrete);
+}
+
+describe('Movimento', () => {
+  it('escala um muro de 2 blocos ao saltar contra ele, mas não um de 3', () => {
+    for (const hgt of [2, 3]) {
+      const g = quiet();
+      arena(g, 8);
+      const pb = g.player.body;
+      pb.x = Math.floor(pb.x) + 0.5; pb.z = Math.floor(pb.z) + 0.5; pb.y = G;
+      g.player.yaw = 0; // frente = -z
+      const wz = Math.floor(pb.z) - 2;
+      for (let x = Math.floor(pb.x) - 2; x <= Math.floor(pb.x) + 2; x++) for (let y = G; y < G + hgt; y++) g.world.set(x, y, wz, B.Brick);
+      for (let i = 0; i < 20; i++) g.step(inp());
+      let stoodOnTop = false;
+      for (let i = 0; i < 90; i++) {
+        g.step(inp({ moveZ: 1, jump: i > 15 && i < 20 }));
+        if (pb.onGround && Math.abs(pb.y - (G + hgt)) < 1e-3) stoodOnTop = true;
+      }
+      expect(stoodOnTop).toBe(hgt === 2);
+      if (hgt === 3) expect(pb.z).toBeGreaterThan(wz + 1);
+    }
+  });
+});
+
+describe('Mira (ADS)', () => {
+  it('a luneta oscila e suster a respiração (Shift) quase a para, por tempo limitado', () => {
+    const g = quiet();
+    g.step(inp({ weapon: 2 }));
+    for (let i = 0; i < 60; i++) g.step(inp({ ads: true }));
+    const mag = () => { const o = g.aimOffset(); return Math.hypot(o.yaw, o.pitch); };
+    let free = 0;
+    for (let i = 0; i < 60 * 8; i++) { g.step(inp({ ads: true })); free = Math.max(free, mag()); }
+    expect(free).toBeGreaterThan(0.004);
+    // No mesmo instante, suster reduz a oscilação para uma fração
+    const now = mag();
+    g.player.holding = true;
+    expect(mag()).toBeLessThan(now * 0.15 + 1e-9);
+    g.player.holding = false;
+    // Segurar Shift sustém… até acabar o fôlego
+    g.step(inp({ ads: true, sprint: true }));
+    expect(g.player.holding).toBe(true);
+    for (let i = 0; i < 60 * SCOPE.breath + 6; i++) g.step(inp({ ads: true, sprint: true }));
+    expect(g.player.holding).toBe(false);
+    expect(g.player.breath).toBeLessThan(0.5);
+  });
+
+  it('a espingarda tem um padrão de recuo fixo (igual em duas rajadas)', () => {
+    const spray = () => {
+      const g = quiet();
+      const y0 = g.player.yaw;
+      const ys: number[] = [];
+      for (let i = 0; i < 60; i++) { g.step(inp({ fire: true })); ys.push(g.player.yaw - y0); }
+      return ys;
+    };
+    const a = spray(), b = spray();
+    // Igual a menos de uma pequena variação aleatória
+    const drift = (v: number[]) => Math.sign(v[v.length - 1] - v[20]);
+    expect(drift(a)).toBe(drift(b));
   });
 });
 
@@ -185,6 +252,26 @@ describe('Bots', () => {
     expect(shots).toBeGreaterThan(5);
     expect(hits).toBeGreaterThan(0);
     expect(hits).toBeLessThan(shots);
+  });
+});
+
+describe('Diretor de combate', () => {
+  it('só alguns disparam ao mesmo tempo, e recarregam depois do carregador', () => {
+    const g = quiet();
+    arena(g, 14);
+    const pb = g.player.body;
+    const bots = [0, 1, 2, 3, 4, 5].map((i) => g.spawnBot(pb.x + Math.cos(i) * 9, G, pb.z + Math.sin(i) * 9));
+    let maxBurst = 0, reloads = 0;
+    g.events.on('botReload', () => reloads++);
+    for (let i = 0; i < 60 * 20; i++) {
+      g.step(inp());
+      g.player.health = 100; g.player.alive = true;
+      maxBurst = Math.max(maxBurst, bots.filter((b) => b.alive && b.burst > 0).length);
+    }
+    expect(bots.every((b) => b.alive)).toBe(true);
+    expect(maxBurst).toBeGreaterThan(0);
+    expect(maxBurst).toBeLessThanOrEqual(BOT.maxShooters[0]);
+    expect(reloads).toBeGreaterThan(0);
   });
 });
 

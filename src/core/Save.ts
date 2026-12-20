@@ -9,6 +9,8 @@ export interface Settings {
   invertY: boolean;
   showFps: boolean;
   haptics: boolean;
+  aimAssist: boolean;
+  dynRes: boolean;
 }
 
 export interface SaveData {
@@ -22,7 +24,7 @@ const KEY = 'voxel-ops-v1';
 
 export const defaultSettings = (touch: boolean): Settings => ({
   sens: 1, touchSens: 1, fov: 90, volume: 0.8, quality: touch ? 'medium' : 'high',
-  invertY: false, showFps: false, haptics: true,
+  invertY: false, showFps: false, haptics: true, aimAssist: true, dynRes: true,
 });
 
 const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -51,6 +53,8 @@ export class Save {
         invertY: bool(s.invertY, d.invertY),
         showFps: bool(s.showFps, d.showFps),
         haptics: bool(s.haptics, d.haptics),
+        aimAssist: bool(s.aimAssist, d.aimAssist),
+        dynRes: bool(s.dynRes, d.dynRes),
       },
     };
   }

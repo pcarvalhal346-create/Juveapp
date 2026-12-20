@@ -47,6 +47,18 @@ npm run build    # gera dist/ (base relativa, funciona em qualquer pasta)
   Só a rocha das falésias e a base são indestrutíveis.
 - **Munição:** os inimigos abatidos às vezes largam caixas de munição.
 - **Minimapa:** mostra os inimigos que dispararam há pouco ou que estão muito perto.
+- **Diretor de combate:** só os 2 inimigos mais próximos que te veem podem disparar ao mesmo
+  tempo (4 nas vagas difíceis). Os outros manobram. Os inimigos também recarregam e param de
+  disparar por um instante quando levam um tiro.
+- **Recuo e mira:**
+  - a espingarda tem um padrão de recuo fixo, que se aprende a compensar;
+  - a luneta da sniper oscila;
+  - **Shift** em mira sustém a respiração por 3 s; agachado, oscila menos.
+- **Escalar:** salta contra um muro até 2 blocos de altura para subir.
+- **Telemóvel:**
+  - a assistência de mira abranda a vista sobre inimigos e, ao fazer MIRA, puxa a mira para o
+    inimigo visível mais perto do centro (pode desligar-se nas definições);
+  - a resolução dinâmica baixa a resolução quando o jogo fica lento.
 
 ## Arquitetura
 
@@ -90,3 +102,22 @@ NODE_PATH=$(npm root -g) npm run e2e
 ```
 
 As capturas vão para `shots/`, ou para a pasta indicada em `SHOTS=`.
+
+## Referências
+
+Ideias, não código: o VOXEL OPS não copia código nem recursos destes projetos open-source.
+
+- [Operation Ironhold](https://github.com/StarKnightt/operation-ironhold) (MIT): FPS procedural
+  num só ficheiro. Daqui vieram as ideias de:
+  - diretor de combate;
+  - padrão de recuo fixo;
+  - oscilação da luneta e suster a respiração;
+  - escalar rebordos;
+  - resolução dinâmica;
+  - eco gerado por convolução;
+  - batimento cardíaco com pouca vida.
+- [minecraft-threejs](https://github.com/vyse12138/minecraft-threejs) e
+  [minecraft-threejs-clone](https://github.com/dgreenheck/minecraft-threejs-clone): técnicas de
+  mundos de voxels em chunks no browser.
+- [DustLine](https://github.com/Fabler-Li/DustLine-Game) e
+  [three-fps](https://github.com/mohsenheydari/three-fps): FPS em Three.js com bots e efeitos.

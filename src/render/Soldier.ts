@@ -115,7 +115,7 @@ export class SoldierView {
     this.hips.position.y = 0.92 + Math.abs(Math.cos(b.walk * 3.2)) * 0.04 * Math.min(1, speed / 3);
     // Mira: braços e tronco seguem o pitch
     const aim = b.state === 'engage' ? 1 : 0.4;
-    this.torso.rotation.x = b.pitch * 0.5 * aim;
+    this.torso.rotation.x = b.pitch * 0.5 * aim - b.flinch * 1.1;
     this.armL.rotation.set(1.25 * aim + 0.2, -0.35, 0);
     this.armR.rotation.set(1.05 * aim + 0.2, 0.25, 0);
     this.head.rotation.x = b.pitch * 0.4;

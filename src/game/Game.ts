@@ -1,4 +1,4 @@
-import { BOT, GRENADE, PLAYER, SCORE, SIM, WAVES } from '../config';
+import { BOT, GRENADE, PLAYER, SCOPE, SCORE, SIM, WAVES } from '../config';
 import { EventBus } from '../core/EventBus';
 import { Random } from '../core/Random';
 import { BLOCKS } from '../world/blocks';
@@ -36,6 +36,16 @@ export interface PlayerState {
   moving: number;
   stepAcc: number;
   eye: number;
+  /** Rajada em curso (padrão de recuo fixo) e tempo desde o último tiro. */
+  sprayN: number;
+  sprayT: number;
+  /** Oscilação da luneta, fôlego (s) e se está a suster a respiração. */
+  swayT: number;
+  breath: number;
+  holding: boolean;
+  /** Já escalou neste salto; altura do chão de onde saltou. */
+  mantled: boolean;
+  groundY: number;
 }
 
 export interface Grenade {
@@ -102,7 +112,7 @@ export class Game {
       body: makeBody(s.x, s.y, s.z, PLAYER.width, PLAYER.height),
       yaw: 0, pitch: 0, health: PLAYER.maxHealth, alive: true, hurtT: 99, crouched: false, sprinting: false, ads: 0,
       weapons: WEAPONS.map(newWeaponState), current: 0, switchT: 0, grenades: GRENADE.start, recoil: 0, moving: 0,
-      stepAcc: 0, eye: PLAYER.eye,
+      stepAcc: 0, eye: PLAYER.eye, sprayN: 0, sprayT: 9, swayT: 0, breath: SCOPE.breath, holding: false, mantled: false, groundY: s.y,
     };
     // Olhar para o centro do mapa
     this.player.yaw = Math.atan2(-(this.world.sx / 2 - s.x), -(this.world.sz / 2 - s.z));
@@ -125,6 +135,16 @@ export class Game {
     return Math.min(1, Math.max(0, (this.stats.wave - 1) / 8));
   }
 
+  /** Desvio da mira pela oscilação da luneta (afeta o tiro e a câmara). */
+  aimOffset(): { yaw: number; pitch: number } {
+    const p = this.player;
+    if (p.weapons[p.current].def.kind !== 'sniper' || p.ads < 0.5) return { yaw: 0, pitch: 0 };
+    const t = p.swayT;
+    let a = SCOPE.sway * (p.ads - 0.5) * 2 * (p.crouched ? 0.55 : 1) * (1 + p.moving);
+    if (p.holding) a *= 0.12;
+    return { yaw: (Math.sin(t * 0.9) + Math.sin(t * 2.3) * 0.35) * a, pitch: (Math.sin(t * 1.3 + 1) * 0.8 + Math.sin(t * 2.9) * 0.25) * a };
+  }
+
   eyePos(): V3 {
     const b = this.player.body;
     return { x: b.x, y: b.y + this.player.eye, z: b.z };
@@ -135,6 +155,7 @@ export class Game {
     this.stats.time += dt;
     if (this.player.alive) this.updatePlayer(input, dt);
     this.updateNav(dt);
+    this.pickShooters();
     for (const b of this.bots) this.updateBot(b, dt);
     this.bots = this.bots.filter((b) => b.alive || b.deathT < 4);
     this.updateGrenades(dt);
@@ -173,10 +194,22 @@ export class Game {
     // Aproxima-se do alvo sem o ultrapassar (antes, em mira total, alternava a cada passo e a arma tremia)
     p.ads = adsTarget >= p.ads ? Math.min(adsTarget, p.ads + adsRate) : Math.max(adsTarget, p.ads - adsRate * 1.4);
 
+    // Luneta: oscila; Shift em mira suster a respiração por uns segundos
+    p.swayT += dt;
+    const wantHold = inp.sprint && def.kind === 'sniper' && p.ads > 0.5;
+    if (wantHold && p.breath > 0 && (p.holding || p.breath > 0.5)) {
+      p.holding = true;
+      p.breath = Math.max(0, p.breath - dt);
+    } else {
+      p.holding = false;
+      p.breath = Math.min(SCOPE.breath, p.breath + (dt * SCOPE.breath) / SCOPE.breathRecover);
+    }
+    const sprintKey = inp.sprint && !(def.kind === 'sniper' && p.ads > 0.2);
+
     // Movimento
     const fwd = inp.moveZ, side = inp.moveX;
     const len = Math.hypot(fwd, side);
-    p.sprinting = inp.sprint && fwd > 0.3 && !p.crouched && p.ads < 0.2 && !inp.fire && ws.reloading <= 0;
+    p.sprinting = sprintKey && fwd > 0.3 && !p.crouched && p.ads < 0.2 && !inp.fire && ws.reloading <= 0;
     const speed = p.sprinting ? PLAYER.sprint : p.crouched ? PLAYER.crouch : p.ads > 0.5 ? PLAYER.ads : PLAYER.walk;
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
     let wx = 0, wz = 0;
@@ -206,6 +239,8 @@ export class Game {
     const wasGround = b.onGround;
     moveBody(w, b, dt);
     if (!wasGround && b.onGround && fallV < -6) this.events.emit('land', { speed: -fallV });
+    if (b.onGround) { p.mantled = false; p.groundY = b.y; }
+    else if (b.blocked && fwd > 0.4 && !p.mantled && !p.crouched) this.tryMantle(sin, cos);
     if (b.y < -5) this.damagePlayer(999, b.x, b.z, 0);
     const hs = Math.hypot(b.vx, b.vz);
     p.moving = Math.min(1, hs / PLAYER.walk);
@@ -215,6 +250,7 @@ export class Game {
       if (p.stepAcc > stride) { p.stepAcc = 0; this.events.emit('step', { sprint: p.sprinting }); }
     }
 
+    p.sprayT += dt;
     // Recuo: recupera parte da subida
     if (p.recoil > 0) {
       const r = p.recoil * Math.min(1, dt * 5);
@@ -263,12 +299,14 @@ export class Game {
     this.stats.shots++;
     const e = this.eyePos();
     const spread = spreadFor(def, p.ads, p.moving, !p.body.onGround, p.crouched);
+    const off = this.aimOffset();
+    if (p.sprayT > 0.32) p.sprayN = 0;
     let anyHit = false, headAny = false, killAny = false;
     for (let i = 0; i < def.pellets; i++) {
       const r = spread * Math.sqrt(this.rng.next());
       const th = this.rng.next() * Math.PI * 2;
-      const yaw = p.yaw + r * Math.cos(th);
-      const pitch = p.pitch + r * Math.sin(th);
+      const yaw = p.yaw + off.yaw + r * Math.cos(th);
+      const pitch = p.pitch + off.pitch + r * Math.sin(th);
       const cp = Math.cos(pitch);
       const dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp;
       const res = this.traceShot(e, dx, dy, dz, def.range);
@@ -298,7 +336,33 @@ export class Game {
     const up = def.recoilUp * k;
     p.pitch = Math.min(1.5, p.pitch + up);
     p.recoil += up;
-    p.yaw += (this.rng.next() * 2 - 1) * def.recoilSide * k;
+    // Padrão fixo (aprende-se a compensar): sobe a direito, depois puxa para um lado e para o outro
+    const n = p.sprayN;
+    const pattern = def.auto ? (n < 4 ? 0.15 : Math.sin((n - 4) * 0.42) * 1.1) : (this.rng.next() * 2 - 1);
+    p.yaw += (pattern + (this.rng.next() * 2 - 1) * 0.2) * def.recoilSide * k;
+    p.sprayN++;
+    p.sprayT = 0;
+  }
+
+  /** Escalar: a bater numa parede no ar, sobe se houver um rebordo até 2 blocos acima dos pés. */
+  private tryMantle(sin: number, cos: number): void {
+    const p = this.player, b = p.body, w = this.world;
+    const fx = Math.floor(b.x - sin * (b.hw + 0.3)), fz = Math.floor(b.z - cos * (b.hw + 0.3));
+    const fy = Math.floor(b.y + 0.05);
+    for (let ly = fy; ly <= fy + 2; ly++) {
+      if (!w.solidAt(fx + 0.5, ly + 0.5, fz + 0.5)) continue;
+      const top = ly + 1;
+      // Até 2 blocos acima do chão de onde saltou (não conta a altura ganha no ar)
+      if (top - p.groundY > 2.05 || top - b.y < 0.3) continue;
+      if (w.solidAt(fx + 0.5, top + 0.5, fz + 0.5) || w.solidAt(fx + 0.5, top + 1.5, fz + 0.5)) continue;
+      if (w.solidAt(b.x, top + 1.5, b.z)) continue; // cabeça bate em algo
+      const h = top - b.y + 0.25;
+      b.vy = Math.sqrt(2 * PLAYER.gravity * h);
+      b.vx = -sin * 2.5; b.vz = -cos * 2.5;
+      p.mantled = true;
+      this.events.emit('mantle', {});
+      return;
+    }
   }
 
   /** Raio do jogador: bot mais próximo (cabeça/corpo) ou bloco. */
@@ -327,6 +391,7 @@ export class Game {
     b.lastX = this.player.body.x;
     b.lastZ = this.player.body.z;
     b.seeT = Math.max(b.seeT, 0.15);
+    b.flinch = BOT.flinch;
     if (b.health > 0) return false;
     b.alive = false;
     b.headKill = head;
@@ -375,6 +440,23 @@ export class Game {
     this.nav.build(b.x, b.y, b.z);
   }
 
+  /**
+   * Diretor de combate: só os N inimigos mais próximos que te veem podem disparar ao mesmo tempo
+   * (quem já está a meio de uma rajada tem prioridade). Os outros manobram. Mantém os tiroteios
+   * legíveis em vez de fogo cruzado impossível de responder.
+   */
+  private readonly shooters = new Set<number>();
+  private pickShooters(): void {
+    this.shooters.clear();
+    const pb = this.player.body;
+    const max = Math.round(lerp(BOT.maxShooters[0], BOT.maxShooters[1], this.difficulty));
+    const cands = this.bots
+      .filter((b) => b.alive && b.canSee && b.reloadT <= 0)
+      .map((b) => ({ id: b.id, k: Math.hypot(b.body.x - pb.x, b.body.z - pb.z) - (b.burst > 0 ? 100 : 0) }))
+      .sort((a, b) => a.k - b.k);
+    for (let i = 0; i < Math.min(max, cands.length); i++) this.shooters.add(cands[i].id);
+  }
+
   private updateBot(bot: Bot, dt: number): void {
     const b = bot.body;
     const w = this.world;
@@ -392,6 +474,11 @@ export class Game {
     const dist = Math.hypot(dx, dz);
     bot.shotT += dt;
     bot.jumpCd = Math.max(0, bot.jumpCd - dt);
+    bot.flinch = Math.max(0, bot.flinch - dt);
+    if (bot.reloadT > 0) {
+      bot.reloadT -= dt;
+      if (bot.reloadT <= 0) bot.mag = BOT.mag;
+    }
 
     // Linha de visão (verificada 7 vezes por segundo)
     bot.losT -= dt;
@@ -489,6 +576,8 @@ export class Game {
     const diff = this.difficulty;
     const reaction = lerp(BOT.reaction[0], BOT.reaction[1], diff);
     if (bot.seeT < reaction) return;
+    // Atordoado, a recarregar ou à espera de vez (diretor de combate): continua a manobrar
+    if (bot.flinch > 0 || bot.reloadT > 0 || !this.shooters.has(bot.id)) return;
     bot.fireT -= dt;
     if (bot.fireT > 0) return;
     if (bot.burst <= 0) {
@@ -497,6 +586,7 @@ export class Game {
     bot.burst--;
     bot.fireT = bot.burst > 0 ? 0.11 : this.rng.range(0.8, 1.3) * lerp(BOT.burstGap[0], BOT.burstGap[1], diff) / 0.7;
     bot.shotT = 0;
+    if (--bot.mag <= 0) { bot.reloadT = BOT.reload; bot.burst = 0; this.events.emit('botReload', { botId: bot.id }); }
     if (this.botsPassive) return;
     const p = this.player;
     let chance = lerp(0.32, 0.55, diff) * Math.max(0.25, 1 - dist / 55);

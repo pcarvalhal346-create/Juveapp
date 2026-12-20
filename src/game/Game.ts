@@ -170,7 +170,8 @@ export class Game {
     // Mira
     const adsTarget = inp.ads && p.switchT <= 0 ? 1 : 0;
     const adsRate = dt / def.adsTime;
-    p.ads = adsTarget > p.ads ? Math.min(1, p.ads + adsRate) : Math.max(0, p.ads - adsRate * 1.4);
+    // Aproxima-se do alvo sem o ultrapassar (antes, em mira total, alternava a cada passo e a arma tremia)
+    p.ads = adsTarget >= p.ads ? Math.min(adsTarget, p.ads + adsRate) : Math.max(adsTarget, p.ads - adsRate * 1.4);
 
     // Movimento
     const fwd = inp.moveZ, side = inp.moveX;

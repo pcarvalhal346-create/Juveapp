@@ -52,6 +52,18 @@ describe('Armas', () => {
   });
 });
 
+describe('Mira (ADS)', () => {
+  it('estabiliza em 1 a segurar a mira e volta a 0 ao largar, sem oscilar', () => {
+    const g = quiet();
+    for (let i = 0; i < 60; i++) g.step(inp({ ads: true }));
+    const seen = new Set<number>();
+    for (let i = 0; i < 30; i++) { g.step(inp({ ads: true })); seen.add(g.player.ads); }
+    expect([...seen]).toEqual([1]);
+    for (let i = 0; i < 60; i++) g.step(inp());
+    expect(g.player.ads).toBe(0);
+  });
+});
+
 describe('Combate', () => {
   it('tiro de sniper na cabeça mata e conta como headshot', () => {
     const g = quiet();

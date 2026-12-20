@@ -1,53 +1,92 @@
-# Bianconeri — Fan App (não oficial)
+# VOXEL OPS
 
-> Este repositório inclui também o jogo **[NEON RUNNER](neon-runner/)** (endless runner cyberpunk 2.5D em Three.js + TypeScript), numa pasta independente.
+FPS tático no browser, passado numa cidade de deserto feita de blocos que se podem destruir.
+Sobrevive a vagas de soldados controlados por IA. Joga-se no PC e no telemóvel.
 
-App web instalável (PWA) para adeptos da Juventus. **Sem login, sem registo, sem compras, sem publicidade.**
+Feito com Three.js, TypeScript e Vite. Tudo é original e gerado por código: o mapa, as
+texturas, os modelos, as armas (fictícias) e os sons (sintetizados com WebAudio). Não há
+ficheiros externos.
 
-## Funcionalidades
-- **Início** — próximo jogo com contagem decrescente, últimas notícias e resultados.
-- **Notícias** — Google News em Português, Italiano, Inglês e PT-Brasil (abre o artigo no site original).
-- **Jogos** — calendário de próximos jogos e resultados, com forma recente (V/E/D).
-- **Ao Vivo** — campo 2D estilo casa de apostas: bola em movimento com rasto, zonas de ataque/ataque perigoso,
-  remates, cantos, livres, animação de golo, estatísticas (posse, remates, cantos, faltas, cartões…), eventos e onzes.
-  Atualiza o resultado real a cada 30 s. Inclui um **jogo de demonstração** (velocidade 1×–45×).
-- **Classificação** da Serie A, **Plantel**, **O Clube** (história, palmarés, lendas),
-  **Previsões** (só por diversão, guardadas no telemóvel) e **Quiz**.
-- Funciona offline com os últimos dados guardados.
+## Jogar
 
-## Fontes de dados (gratuitas, sem conta)
-- [TheSportsDB](https://www.thesportsdb.com) — jogos, resultados, classificação, plantel, estatísticas (quando disponíveis).
-- Google News RSS via rss2json / allorigins — notícias.
-
-> Nota sobre o campo ao vivo: as coordenadas reais da bola só existem em feeds pagos (os que as casas de apostas usam).
-> Aqui o resultado, o tempo e os golos são reais; o movimento da bola é uma animação gerada a partir do ritmo do jogo
-> e a app indica sempre quando as estatísticas são estimativas. A camada de dados (`js/api.js`) está isolada,
-> por isso é possível ligar um fornecedor pago mais tarde.
-
-## Correr localmente
 ```bash
-python3 -m http.server 8080
-# abrir http://localhost:8080
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # gera dist/ (base relativa, funciona em qualquer pasta)
 ```
 
-## Publicar e instalar no telemóvel
-Publicada automaticamente no GitHub Pages a partir do ramo `gh-pages`:
-https://pcarvalhal346-create.github.io/Juveapp/
+### Controlos
 
-Também serve qualquer outro alojamento estático serve (GitHub Pages, Netlify, Cloudflare Pages, Vercel) — basta enviar a pasta.
-Depois, no telemóvel:
-- **iPhone (Safari):** Partilhar → *Adicionar ao ecrã principal*
-- **Android (Chrome):** menu ⋮ → *Instalar app*
+| Ação | PC | Telemóvel |
+| --- | --- | --- |
+| Mover | WASD | Joystick à esquerda (empurrar até ao fim corre) |
+| Olhar | Rato (pointer lock; se o browser o bloquear, arrasta) | Arrastar na metade direita |
+| Disparar | Clique esquerdo | Botão alvo (também roda a vista se arrastares) |
+| Mira (ADS) | Clique direito (segurar) | MIRA (alterna) |
+| Correr | Shift | Joystick no máximo, para a frente |
+| Saltar / agachar | Espaço / C ou Ctrl | ↑ / ↓ (agachar alterna) |
+| Recarregar | R | R |
+| Granada | G ou Q | Botão granada |
+| Armas | 1–4, roda do rato | ⇄ |
+| Pausa | Esc / P | II |
 
-## Estrutura
+### Regras
+
+- **Vagas:** cada vaga traz mais inimigos, e eles ficam mais certeiros e reagem mais depressa.
+  Entre vagas há uma pausa curta. Limpar uma vaga dá um bónus e +1 granada.
+- **Vida:** a vida regenera depois de alguns segundos sem levar dano. O ecrã fica vermelho e os
+  indicadores mostram de onde vêm os tiros.
+- **Armas:**
+  - VK-7 (espingarda automática);
+  - KS-12 (caçadeira);
+  - LR-50 (sniper com luneta);
+  - P-9 (pistola).
+
+  As armas têm dispersão, recuo, perda de dano com a distância e multiplicador de tiro na cabeça.
+- **Destruição:** as balas e as granadas partem blocos (tijolo, madeira, caixas, sacos de areia…).
+  Só a rocha das falésias e a base são indestrutíveis.
+- **Munição:** os inimigos abatidos às vezes largam caixas de munição.
+- **Minimapa:** mostra os inimigos que dispararam há pouco ou que estão muito perto.
+
+## Arquitetura
+
 ```
-index.html            shell da app + navegação
-css/style.css         design (tema escuro preto/branco/dourado)
-js/app.js             páginas e router
-js/api.js             acesso às APIs + cache offline
-js/live.js            motor do jogo ao vivo + desenho do campo
-js/data.js            conteúdo fixo (história, quiz, plantel de reserva)
-sw.js, manifest       PWA / offline
+src/
+  config.ts          constantes afináveis (jogador, bots, vagas, granadas, pontos)
+  core/              Engine (estados, ciclo em passo fixo, ligação de eventos), Save, RNG, EventBus
+  world/             World (voxels), blocks, MapGen (cidade procedural), Raycast (DDA), Mesher
+  game/              Game (simulação sem browser), Bot, Nav (flow field), Physics (AABB), Weapons
+  render/            Renderer, WorldMesh (chunks), Atlas (texturas em canvas), Sky, Soldier,
+                     ViewModel (arma na mão, cena própria), Effects (partículas, traçantes, clarões)
+  input/             teclado/rato com pointer lock e comandos táteis
+  audio/             som sintetizado e posicional
+  ui/                HUD, menus e estilos
 ```
 
-App de adeptos, sem ligação oficial à Juventus FC. Não usa o emblema nem marcas oficiais do clube.
+- **Simulação:** a simulação (`Game`) é determinística e corre a 60 Hz. Não depende do DOM nem
+  do WebGL, por isso os testes correm o mesmo código do jogo.
+- **Olhar e câmara:** o olhar é aplicado a cada frame, para não haver latência. A câmara
+  interpola entre passos da simulação.
+- **Malhas:** o mundo é dividido em chunks de 16×16. As malhas só incluem faces visíveis e trazem
+  oclusão de ambiente por vértice e "luz do céu" (interiores mais escuros e frios). Quando um bloco
+  parte, só os chunks afetados são refeitos.
+- **IA dos inimigos:**
+  - um campo de fluxo (BFS) em direção ao jogador, que sabe subir escadas e saltar 1 bloco;
+  - linha de visão por raycast;
+  - tempo de reação, rajadas e strafe;
+  - precisão que depende da distância e do movimento do jogador.
+
+## Testes
+
+```bash
+npm test          # Vitest: mundo, raycast, física, navegação, mesher, armas, bots, vagas
+npm run e2e       # Playwright: build servido e jogado em PC e telemóvel, com capturas
+```
+
+O E2E precisa do Playwright com Chromium instalado:
+
+```bash
+NODE_PATH=$(npm root -g) npm run e2e
+```
+
+As capturas vão para `shots/`, ou para a pasta indicada em `SHOTS=`.

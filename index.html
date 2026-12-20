@@ -1,45 +1,162 @@
 <!DOCTYPE html>
-<html lang="pt-PT">
+<html lang="pt">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0b0c">
-  <meta name="description" content="App não oficial para adeptos da Juventus: notícias, calendário, jogos ao vivo, classificação e plantel. Sem registo.">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Bianconeri">
-  <title>Bianconeri — Fan App</title>
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="css/style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b1712" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="VOXEL OPS — FPS tático num mundo de blocos destrutível. Sobrevive às vagas de inimigos." />
+  <title>VOXEL OPS</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23c9a227'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%231b1712'/%3E%3Crect x='7' y='1' width='2' height='14' fill='%23e8e0d0'/%3E%3Crect x='1' y='7' width='14' height='2' fill='%23e8e0d0'/%3E%3C/svg%3E" />
 </head>
 <body>
-  <header class="topbar">
-    <a href="#/" class="brand" aria-label="Início">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-text">BIANCONERI<small>fan app</small></span>
-    </a>
-    <div class="top-actions">
-      <button class="icon-btn" id="refreshBtn" aria-label="Atualizar">⟳</button>
-      <a class="icon-btn" href="#/mais" aria-label="Menu">☰</a>
+  <canvas id="game"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="damage-dirs"></div>
+    <div id="scope"><div class="scope-ring"></div></div>
+    <div id="crosshair"><i class="ch t"></i><i class="ch b"></i><i class="ch l"></i><i class="ch r"></i><i class="dot"></i></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+
+    <div id="top-left">
+      <canvas id="minimap" width="140" height="140"></canvas>
     </div>
-  </header>
+    <div id="top-center">
+      <div id="wave-label">VAGA <b id="wave-num">1</b></div>
+      <div id="enemies-left"></div>
+    </div>
+    <div id="top-right">
+      <div id="score">0</div>
+      <div id="killfeed"></div>
+      <div id="fps"></div>
+    </div>
+    <button id="pause-btn" class="icon-btn" aria-label="Pausa">II</button>
 
-  <main id="view" tabindex="-1"></main>
+    <div id="banner"><div id="banner-title"></div><div id="banner-sub"></div></div>
+    <div id="popups"></div>
+    <div id="prompt"></div>
 
-  <nav class="tabbar" aria-label="Navegação principal">
-    <a href="#/" data-tab="home"><span class="ti">⌂</span>Início</a>
-    <a href="#/noticias" data-tab="noticias"><span class="ti">▤</span>Notícias</a>
-    <a href="#/ao-vivo" data-tab="ao-vivo" class="live-tab"><span class="ti"><i></i></span>Ao Vivo</a>
-    <a href="#/jogos" data-tab="jogos"><span class="ti">◷</span>Jogos</a>
-    <a href="#/equipa" data-tab="equipa"><span class="ti">☺</span>Equipa</a>
-  </nav>
+    <div id="bottom-left">
+      <div id="health-bar"><div id="health-fill"></div></div>
+    </div>
+    <div id="bottom-right">
+      <div id="weapon-name">VK-7 Vanguard</div>
+      <div id="ammo"><span id="ammo-mag">30</span><span id="ammo-res">/ 150</span></div>
+      <div id="nades"></div>
+    </div>
+  </div>
 
-  <div id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="js/app.js"></script>
+  <!-- Comandos táteis -->
+  <div id="touch" class="hidden">
+    <div id="stick-zone"></div>
+    <div id="look-zone"></div>
+    <div id="stick"><div id="stick-knob"></div></div>
+    <button class="tbtn big" id="t-fire" aria-label="Disparar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button class="tbtn" id="t-ads" aria-label="Mira">MIRA</button>
+    <button class="tbtn" id="t-jump" aria-label="Saltar"><svg viewBox="0 0 24 24"><path d="M12 4l7 8h-4v7H9v-7H5z" fill="currentColor"/></svg></button>
+    <button class="tbtn" id="t-crouch" aria-label="Agachar"><svg viewBox="0 0 24 24"><path d="M12 20l-7-8h4V5h6v7h4z" fill="currentColor"/></svg></button>
+    <button class="tbtn small" id="t-reload" aria-label="Recarregar">R</button>
+    <button class="tbtn small" id="t-nade" aria-label="Granada"><svg viewBox="0 0 24 24"><rect x="7" y="8" width="10" height="13" rx="3" fill="currentColor"/><rect x="10" y="4" width="4" height="4" fill="currentColor"/><path d="M14 5h4" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button class="tbtn small" id="t-swap" aria-label="Trocar arma"><svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button>
+  </div>
+
+  <!-- Ecrãs -->
+  <div id="loading" class="screen show">
+    <div class="logo">VOXEL<span>OPS</span></div>
+    <div class="load-bar"><div id="load-fill"></div></div>
+    <div class="muted" id="load-text">A construir a cidade…</div>
+  </div>
+
+  <div id="menu" class="screen">
+    <div class="logo">VOXEL<span>OPS</span></div>
+    <div class="tag">FPS tático · mundo destrutível · sobrevivência por vagas</div>
+    <div class="buttons">
+      <button class="btn primary" id="btn-play">JOGAR</button>
+      <button class="btn" id="btn-settings">DEFINIÇÕES</button>
+      <button class="btn" id="btn-help">COMO JOGAR</button>
+    </div>
+    <div class="best">Recorde: <b id="best-score">0</b> · Vaga máx.: <b id="best-wave">0</b></div>
+  </div>
+
+  <div id="pause" class="screen dim">
+    <h2>PAUSA</h2>
+    <div class="buttons">
+      <button class="btn primary" id="btn-resume">CONTINUAR</button>
+      <button class="btn" id="btn-restart">RECOMEÇAR</button>
+      <button class="btn" id="btn-p-settings">DEFINIÇÕES</button>
+      <button class="btn" id="btn-quit">MENU</button>
+    </div>
+  </div>
+
+  <div id="gameover" class="screen dim">
+    <h2 class="red">K.I.A.</h2>
+    <div class="go-sub" id="go-sub">Caíste na vaga 1</div>
+    <div id="new-record" class="hidden">NOVO RECORDE!</div>
+    <div class="stats-grid">
+      <div><span>Pontuação</span><b id="go-score">0</b></div>
+      <div><span>Vaga</span><b id="go-wave">0</b></div>
+      <div><span>Abates</span><b id="go-kills">0</b></div>
+      <div><span>Tiros na cabeça</span><b id="go-heads">0</b></div>
+      <div><span>Precisão</span><b id="go-acc">0%</b></div>
+      <div><span>Tempo</span><b id="go-time">0:00</b></div>
+    </div>
+    <div class="buttons row">
+      <button class="btn primary" id="btn-again">DE NOVO</button>
+      <button class="btn" id="btn-go-menu">MENU</button>
+    </div>
+  </div>
+
+  <div id="settings" class="screen dim">
+    <h2>DEFINIÇÕES</h2>
+    <div class="settings-list">
+      <label>Sensibilidade (rato) <output id="o-sens"></output><input type="range" id="s-sens" min="0.2" max="3" step="0.05" /></label>
+      <label>Sensibilidade (toque) <output id="o-tsens"></output><input type="range" id="s-tsens" min="0.2" max="3" step="0.05" /></label>
+      <label>Campo de visão <output id="o-fov"></output><input type="range" id="s-fov" min="70" max="110" step="1" /></label>
+      <label>Volume <output id="o-vol"></output><input type="range" id="s-vol" min="0" max="1" step="0.05" /></label>
+      <label class="row">Qualidade
+        <select id="s-quality"><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="s-invert" /> Inverter eixo Y</label>
+      <label class="check"><input type="checkbox" id="s-fps" /> Mostrar FPS</label>
+      <label class="check"><input type="checkbox" id="s-haptics" /> Vibração (telemóvel)</label>
+    </div>
+    <div class="buttons"><button class="btn primary" id="btn-settings-back">VOLTAR</button></div>
+  </div>
+
+  <div id="help" class="screen dim">
+    <h2>COMO JOGAR</h2>
+    <div class="help-cols">
+      <div>
+        <h3>PC</h3>
+        <ul>
+          <li><b>WASD</b> mover · <b>Shift</b> correr</li>
+          <li><b>Rato</b> olhar · <b>Clique esq.</b> disparar</li>
+          <li><b>Clique dir.</b> mira · <b>R</b> recarregar</li>
+          <li><b>Espaço</b> saltar · <b>C / Ctrl</b> agachar</li>
+          <li><b>G / Q</b> granada · <b>1–4 / roda</b> armas</li>
+          <li><b>Esc / P</b> pausa</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Telemóvel</h3>
+        <ul>
+          <li>Polegar <b>esquerdo</b>: joystick (até ao fim = correr)</li>
+          <li>Arrasta à <b>direita</b> para olhar</li>
+          <li>Botão <b>alvo</b>: dispara e também roda a vista</li>
+          <li><b>MIRA</b> e <b>agachar</b> alternam</li>
+          <li>Joga com o telemóvel na horizontal</li>
+        </ul>
+      </div>
+    </div>
+    <p class="muted">Sobrevive às vagas. A vida regenera se te protegeres. Os blocos partem-se: abre caminho à bala ou à granada. Os inimigos largam caixas de munição.</p>
+    <div class="buttons"><button class="btn primary" id="btn-help-back">VOLTAR</button></div>
+  </div>
+
+  <div id="rotate" class="hidden"><div class="phone"></div><p>Roda o telemóvel para a horizontal</p></div>
+
+  <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
